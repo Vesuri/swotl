@@ -41,8 +41,9 @@ Music stays enabled through the FM re-hoster in both effect modes.
   rate, step, level, +28 sustain (60 Hz fields, FFFFh forever; PAL ×5/6, NTSC as is),
   +30 release. Samples 2001–2013: signed 8-bit PCM. Envelope once a field:
   acc += rate, over 255 one step. Engine period 800 → 320 with airspeed.
-- Effects use 2-op FM only (never additive), waveforms 0-3, feedback 7 in
-  most noise patches; SPAZ ramps carrier TL itself on its 236.7 Hz tick
+- Effects and music use 2-op FM only (no additive C0 write in the four
+  sound references), waveforms 0-3, feedback 7 in most noise patches, BD 0
+  (shallow vibrato and tremolo); SPAZ ramps carrier TL itself on its 236.7 Hz tick
   (fast decays) and slides F-numbers (engines, sweeps).
 - FM re-hoster: `src/platform/amiga/fm_paula.c` (per field: OPL registers +
   key-on counts → 4 voice commands). Period loops ≤ 4096 bytes rendered on
@@ -54,17 +55,21 @@ Music stays enabled through the FM re-hoster in both effect modes.
   F-number avoids short feedback cycles; the moving average retains one
   byte per OPL sample. Tonal loops retain canonical synthesis phase across
   timbre changes. All four free voices can play music; continuing selected
-  notes keep their physical voice. Exact lookup tables use 24 KiB ordinary
+  notes keep their physical voice. An additive channel's loop holds both
+  operators at their levels relative to the louder (key bits 32-49), the
+  volume the louder's plus the halved sum's 6 dB. Exact lookup tables use 24 KiB ordinary
   RAM. No software mixing: each selected voice has its own Paula channel.
 - Check `make t-fm` (`tools/fm_check.cpp`, vs Nuked per channel): level
   within 3 dB (±1 field, above −30 dB, Paula's 6-bit volume) on ≥ 95% of
-  fields, pitch within 10 cents on ≥ 99% of measurable fields; effect runs
-  98.1–98.3% and 100% (worst 8.3 cents), 410–476 renders per reference; title
-  music 93.8%, not gated (reprogramming within a field). `t-fm-quality` and
+  fields, pitch within 10 cents on ≥ 99% of measurable fields (shallow
+  vibrato counts: ≤ 6.8 cents; not a field whose registers change in it, nor a
+  released note); effect runs 98.1–98.3% and 100% of 304–719 (worst 6.7
+  cents), 410–476 renders per reference; title music level 93.8%, not gated
+  (reprogramming within a field), pitch 100% of 224 (worst 8.3 cents). `t-fm-quality` and
   its sabotage check low-note/noise playback rates, short noise repetition,
   canonical loop phase and pitch-change overflow. `t-fm-render`, `t-fm-phase`,
   `t-fm-envelope` and `t-fm-allocation` (each with a plant) check exact operator
-  samples, bounds, ≤ 0.375 dB rounding error, voice continuity and TFH
+  samples (additive levels included), bounds, ≤ 0.375 dB rounding error, voice continuity and TFH
   reservations; `t-fm-cache` (plants) checks loop-cache slots and pages
   against a model of the original rule. `make gates-audio` runs every sound
   check and plant.
