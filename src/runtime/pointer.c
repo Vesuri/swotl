@@ -1,7 +1,8 @@
 /* Hardware-sprite pointer (docs/pointer-plan.md): while the guest's software
  * pointer is complete in VGA memory at a present, its opaque pixels are
  * replaced in the presented frame by the save buffer's (what the guest's hide
- * restores) and rt_pointer describes it for the platform's sprites; otherwise
+ * restores; in mode 13h by rt_pointer_patch, a box over the view, video.c)
+ * and rt_pointer describes it for the platform's sprites; otherwise
  * the frame is VGA memory as it is. In mode 0Eh (RTSEGA, ecs-plan E2, D4) a
  * logical pixel is hires pixels 2x and 2x + 1 of page 0, each showing the
  * shape colour's low nibble, and the save buffer holds the two as nibbles,
@@ -94,16 +95,34 @@ static int shows(int ega, int16_t x, int16_t y, uint8_t p)
     return rd8(0xa0000u + (uint32_t)(y * 320 + x)) == p;
 }
 
-/* The frame at logical (x, y) as the guest's hide restores it from save
- * buffer byte b. */
-static void restore(int ega, uint8_t *frame, int16_t x, int16_t y, uint8_t b)
+/* The save buffer's pixels where the shown pointer is opaque, as the guest's
+ * hide restores them: in mode 0Eh into the frame (16000-byte planes), in mode
+ * 13h into a guest-order box with its top left at (bx, by), stride bytes a row. */
+static void restore(int ega, uint8_t *frame, int16_t bx, int16_t by, uint16_t stride)
 {
-    if (ega) {
-        set_hires(frame, 16000, (int16_t)(2 * x), y, b >> 4);
-        set_hires(frame, 16000, (int16_t)(2 * x + 1), y, b & 0x0f);
-    } else {
-        frame[y * 320 + x] = b;
+    uint32_t image = lin(rt_pointer_ds, rt_pointer.image);
+    uint32_t buffer = lin(rt_pointer_ds, pointer_guest[POINTER_BUFFER]);
+    int16_t w = rt_pointer.w, h = rt_pointer.h, x0 = rt_pointer.x, y0 = rt_pointer.y;
+    for (int16_t r = 0; r < h; ++r) {
+        for (int16_t c = 0; c < w; ++c) {
+            int16_t x = (int16_t)(x0 + c), y = (int16_t)(y0 + r);
+            if (rd8(image + (uint32_t)(r * w + c)) == POINTER_TRANSPARENT || !on_screen(x, y)) {
+                continue;
+            }
+            uint8_t b = rd8(buffer + (uint32_t)(r * w + c));
+            if (ega) {
+                set_hires(frame, 16000, (int16_t)(2 * x), y, b >> 4);
+                set_hires(frame, 16000, (int16_t)(2 * x + 1), y, b & 0x0f);
+            } else {
+                frame[(y - by) * stride + x - bx] = b;
+            }
+        }
     }
+}
+
+void rt_pointer_patch(uint8_t *box, int16_t x0, int16_t y0, uint16_t stride)
+{
+    restore(0, box, x0, y0, stride);
 }
 
 void rt_pointer_mask(uint8_t *frame)
@@ -119,7 +138,6 @@ void rt_pointer_mask(uint8_t *frame)
     int16_t x0 = (int16_t)(word(POINTER_X) + word(POINTER_HOT_X));
     int16_t y0 = (int16_t)(word(POINTER_Y) + word(POINTER_HOT_Y));
     uint32_t image = lin(rt_pointer_ds, word(POINTER_IMAGE));
-    uint32_t buffer = lin(rt_pointer_ds, pointer_guest[POINTER_BUFFER]);
     uint8_t other = POINTER_TRANSPARENT;
     int drawn = 0, ega = rd8(BDA_MODE) == 0x0e;
     /* Complete: every opaque pixel the draw writes (on screen) holds the shape. */
@@ -146,11 +164,7 @@ void rt_pointer_mask(uint8_t *frame)
     }
     for (int16_t r = 0; r < h; ++r) {
         for (int16_t c = 0; c < w; ++c) {
-            uint8_t p = rd8(image + (uint32_t)(r * w + c));
-            rt_pointer.pixels[r * RT_POINTER_SIZE + c] = p;
-            if (p != POINTER_TRANSPARENT && on_screen(x0 + c, y0 + r)) {
-                restore(ega, frame, (int16_t)(x0 + c), (int16_t)(y0 + r), rd8(buffer + (uint32_t)(r * w + c)));
-            }
+            rt_pointer.pixels[r * RT_POINTER_SIZE + c] = rd8(image + (uint32_t)(r * w + c));
         }
     }
     rt_pointer.masked_x0 = (uint16_t)(x0 < 0 ? 0 : x0);
@@ -167,6 +181,9 @@ void rt_pointer_mask(uint8_t *frame)
     rt_pointer.hot_y = (int8_t)word(POINTER_HOT_Y);
     rt_pointer.shown = 1;
     rt_pointer_field = rt_fields;
+    if (ega) {
+        restore(1, frame, 0, 0, 0);
+    }
     adopt((int16_t)word(POINTER_X), (int16_t)word(POINTER_Y));
 }
 

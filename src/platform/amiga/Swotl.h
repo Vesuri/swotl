@@ -36,8 +36,9 @@ public:
 
     void setPalette(const uint8_t* dac);
     void setPaletteEGA(const uint8_t* colours);
-    // VGA: the chunky frame, x in pixels; EGA: the four planes, x in bytes.
-    void present(const uint8_t* frame, const struct plat_rect* rects, int32_t n);
+    // VGA: the view and the pointer's patch (plat_present), x in pixels; EGA:
+    // the four planes, x in bytes, no patch.
+    void present(const uint8_t* frame, const struct plat_rect* rects, int32_t n, const struct plat_patch* patch);
 
     // The display and I/O windows (set by the constructor); the VERTB
     // handler's owner (set at the takeover).
@@ -52,7 +53,8 @@ private:
     uint16_t restoreStatus() const;
 
     uint16_t beginDisplayUpdate();
-    void finishDisplayUpdate(uint16_t back);
+    // presenting: in present() (VGA: the view valid); else a palette change.
+    void finishDisplayUpdate(uint16_t back, bool presenting);
     uint32_t buildPalette(uint16_t back);
     uint32_t buildPaletteEGA(uint16_t back);
     DisplayState* display;

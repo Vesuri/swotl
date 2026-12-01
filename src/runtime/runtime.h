@@ -318,7 +318,10 @@ extern struct rt_pointer rt_pointer;
 extern uint32_t rt_pointer_field;    /* rt_fields at the last present with `shown` */
 extern uint16_t rt_pointer_ds;       /* DGROUP, from the tracker's exit (HLE pointer_tracked); 0 before */
 extern uint8_t rt_pointer_sprite;    /* set by a platform that shows the pointer as sprites */
+/* At a present: rt_pointer; in mode 0Eh the frame masked. Mode 13h: then the
+ * masked pixels into a guest-order box at (x0, y0), stride bytes a row. */
 void rt_pointer_mask(uint8_t *frame);
+void rt_pointer_patch(uint8_t *box, int16_t x0, int16_t y0, uint16_t stride);
 /* Lead (pointer.c): AX=0Bh's motion (input.c), the tracker's exit (HLE
  * pointer_tracked; rt_pointer_predicted: valid, x, y the lead predicted for it,
  * for tests/host_run.py), and at the vertical blank the guest position with

@@ -926,7 +926,7 @@ class Host:
                 self.display_miss = f"present {self.presents}: {len(miss)} stored pixels outside " \
                     f"its rectangles, first x={miss[0] % 320} y={miss[0] // 320}"
             self.vram_written.clear()
-            self.check_pointer(args[0])
+            self.check_pointer(args[0], args[3])
             self.e.write(self.syms["rt_present_due"], b"\1")
         elif n == "plat_present_ega":
             self.presents += 1
@@ -967,7 +967,20 @@ class Host:
             self.e.stop()
         self.e.reg_write(U.M68K["d0"], res & 0xFFFFFFFF)
 
-    def check_pointer(self, frame_addr: int) -> None:
+    def presented(self, view: int, patch: int) -> bytes:
+        """The frame plat_present was given (platform.h): the view, pixel i at
+        view - 1 - i, with the patch's box of guest-order pixels over it."""
+        frame = bytearray(self.mem(view - 64000, 64000)[::-1])
+        if patch:
+            x0, y0, x1, y1, pixels = struct.unpack(">4HI", self.mem(patch, 12))
+            if x0 % 32 or x1 % 32 or not (x0 < x1 <= 320 and y0 < y1 <= 200):
+                self.pointer_bad.append(f"present {self.presents}: patch box {x0, y0, x1, y1}")
+                return bytes(frame)
+            for y in range(y0, y1):
+                frame[y * 320 + x0:y * 320 + x1] = self.mem(pixels + (y - y0) * (x1 - x0), x1 - x0)
+        return bytes(frame)
+
+    def check_pointer(self, view: int, patch: int) -> None:
         """At a present: the oracle's pointer (guest state at DGROUP, VGA memory)
         against rt_pointer. Complete (every opaque on-screen pixel holds the shape,
         one colour besides FEh at most): shown, the frame is VGA memory with those
@@ -978,7 +991,7 @@ class Host:
             if len(self.pointer_bad) < 8:
                 self.pointer_bad.append(f"present {self.presents}: {text}")
         got = self.mem(self.syms["rt_pointer"], POINTER_BYTES)
-        frame = self.mem(frame_addr, 64000)
+        frame = self.presented(view, patch)
         vram = self.gmem(0xA0000, 64000)
         ds = self.tracker_ds
         self.pointer_counts["presents"] += 1

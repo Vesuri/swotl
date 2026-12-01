@@ -46,6 +46,10 @@ extern struct GfxBase* GfxBase;
 #define EGA_SPRITE_FILL 30
 #define EGA_FILL_COLOUR 0x0e        // the shape's FEh: low nibble (pointer.c)
 #define COPPER_LONGS 600
+// The view c2p's pass-1 buffer (c2p_view.s): half a screen, then 4 bytes for
+// its final prefetch; VGA only (the EGA version's Fast is short, whdload.md).
+#define C2P_PASS1_BYTES (SCREEN_WIDTH * SCREEN_HEIGHT / 2 + 4)
+extern "C" uint8_t* c2p030n_fastbuf;
 
 #define DMA_ALL (DMAF_ALL | DMAF_MASTER | DMAF_BLITHOG)
 
@@ -89,7 +93,8 @@ struct DisplayState {
     uint32_t rgb[256], currentRGB[256];
     uint8_t dac[768];
     uint8_t ega[16 * 3];        // mode 0Eh: 16 colours, 6-bit R, G, B
-    const uint8_t* frame;
+    const uint8_t* frame;       // EGA: the planes; VGA: the view, only in present()
+    const struct plat_patch* patch;     // VGA, in present(): the pointer's (or 0)
     uint32_t serial;
     volatile uint32_t queuedSerial;
     // Main-thread validity belongs to each physical copper list/colour table.
@@ -273,6 +278,10 @@ Swotl::Swotl() :
         if (at >= COPPER_LONGS) return;
         display->copper[b][at] = 0xfffffffe;
     }
+    if (!rt_ega) {
+        c2p030n_fastbuf = (uint8_t*)AllocMem(C2P_PASS1_BYTES, MEMF_ANY);
+        if (!c2p030n_fastbuf) return;
+    }
     if (!Audio::begin()) {
         plat_log("SWOTL no Chip RAM for sound");
     }
@@ -301,6 +310,10 @@ Swotl::~Swotl()
             if (display->screen[b]) FreeMem(display->screen[b], SCREEN_BYTES);
         }
         delete display;
+    }
+    if (c2p030n_fastbuf) {
+        FreeMem(c2p030n_fastbuf, C2P_PASS1_BYTES);
+        c2p030n_fastbuf = 0;
     }
     Audio::end();
     Pointer::end();
@@ -607,7 +620,7 @@ void Swotl::setPaletteEGA(const uint8_t* colours)
     for (unsigned k = 0; k < 16 * 3; ++k) display->ega[k] = colours[k];
     display->paletteValid[0] = false;
     display->paletteValid[1] = false;
-    finishDisplayUpdate(back);
+    finishDisplayUpdate(back, false);
 }
 
 // Even destination and source, even length: words at the ends, longs between.
@@ -641,12 +654,12 @@ void Swotl::setPalette(const uint8_t* dac)
     for (unsigned k = 0; k < 768; ++k) display->dac[k] = dac[k];
     display->paletteValid[0] = false;
     display->paletteValid[1] = false;
-    finishDisplayUpdate(back);
+    finishDisplayUpdate(back, false);
 }
 
-// Kalms c2p (c2p1x1_8_c5_bm.s): d0/d1 chunky width (a multiple of 32) and
-// height, d2/d3 screen offset (x a multiple of 8), a0 contiguous chunky
-// pixels, a1 BitMap; saves d2-d7/a2-a6.
+// Kalms c2p (c2p1x1_8_c5_bm.s), for the pointer's patch: d0/d1 chunky width
+// (a multiple of 32) and height, d2/d3 screen offset (x a multiple of 8), a0
+// contiguous chunky pixels, a1 BitMap; saves d2-d7/a2-a6.
 static void c2p(const void* chunky, int32_t w, int32_t h, int32_t x, int32_t y, struct BitMap* bitmap)
 {
     register int32_t d0 __asm("d0") = w;
@@ -659,13 +672,40 @@ static void c2p(const void* chunky, int32_t w, int32_t h, int32_t x, int32_t y, 
                    : "r"(d2), "r"(d3) : "cc", "memory");
 }
 
-// F10: a run of rows with equal changed columns narrower than the screen
-// is gathered here (contiguous chunky rows, the c2p's input) for one c2p
-// call instead of one per row; 32 bytes of c2p lookahead follow.
-#define STAGING_BYTES 8192
-__attribute__((aligned(4))) static uint8_t staging[STAGING_BYTES + 32];
+// The view's c2p (c2p_view.s; tools/c2p_reversed.py from Kalms'
+// c2p1x1_8_c5_030_2): w x rows pixels, contiguous in the view, from pixel o
+// (a0 = view - o, the host byte after it) to plane 0's byte for it (planes
+// PLANE_BYTES apart); init d0 width, d1 rows, d3 0; both save d2-d7/a2-a6.
+static void c2pView(const uint8_t* view, uint32_t o, int32_t w, int32_t rows, uint8_t* plane0)
+{
+    {
+        register int32_t d0 __asm("d0") = w;
+        register int32_t d1 __asm("d1") = rows;
+        register int32_t d3 __asm("d3") = 0;
+        __asm volatile("jsr c2p030n_init" : "+r"(d0), "+r"(d1), "+r"(d3) : : "cc", "memory");
+    }
+    register const void* a0 __asm("a0") = view - o;
+    register uint8_t* a1 __asm("a1") = plane0;
+    __asm volatile("jsr c2p030n" : "+r"(a0), "+r"(a1) : : "d0", "d1", "cc", "memory");
+}
 
-void Swotl::finishDisplayUpdate(uint16_t back)
+// The patch's pixels over rows y..end, columns lo..hi just converted.
+static void patchOver(const struct plat_patch* p, uint16_t lo, uint16_t hi, uint16_t y, uint16_t end,
+                      struct BitMap* bitmap)
+{
+    uint16_t x0 = lo > p->x0 ? lo : p->x0, x1 = hi < p->x1 ? hi : p->x1;
+    uint16_t y0 = y > p->y0 ? y : p->y0, y1 = end < p->y1 ? end : p->y1;
+    if (x0 >= x1 || y0 >= y1) return;
+    uint16_t stride = p->x1 - p->x0;
+    const uint8_t* chunky = p->pixels + (y0 - p->y0) * stride + (x0 - p->x0);
+    if (x1 - x0 == stride) {
+        c2p(chunky, stride, y1 - y0, x0, y0, bitmap);
+        return;
+    }
+    for (; y0 < y1; ++y0, chunky += stride) c2p(chunky, x1 - x0, 1, x0, y0, bitmap);
+}
+
+void Swotl::finishDisplayUpdate(uint16_t back, bool presenting)
 {
     // Each bitmap remembers changes since its own last conversion, including
     // updates that were replaced before a VBI. Bounds originate in guest
@@ -682,23 +722,30 @@ void Swotl::finishDisplayUpdate(uint16_t back)
         }
         display->queue.clear(back, y);
     }
+    // VGA, at a present: from the view, full-width runs in one call, other
+    // rows one by one, then the patch over them. Otherwise (a palette change)
+    // the view may have run on: the rows from the other bitmap, which DMA
+    // shows or is about to and which holds the last published frame (a row
+    // still marked here was converted there at every update since this
+    // bitmap's last).
     for (uint16_t y = 0; !rt_ega && y < SCREEN_HEIGHT;) {
         DisplayQueue::Row r = display->queue.rows[back][y];
         if (!r.hi) { ++y; continue; }
         uint16_t w = r.hi - r.lo, end = y + 1;
-        uint32_t room = w == SCREEN_WIDTH ? SCREEN_HEIGHT : STAGING_BYTES / w;
-        while (end < SCREEN_HEIGHT && end - y < room && display->queue.rows[back][end].lo == r.lo &&
-               display->queue.rows[back][end].hi == r.hi) ++end;
-        const uint8_t* chunky = display->frame + y * SCREEN_WIDTH + r.lo;
-        if (w != SCREEN_WIDTH && end - y > 1) {
-            Long* d = (Long*)staging;
-            for (uint16_t k = y; k < end; ++k) {
-                const Long* s = (const Long*)(display->frame + k * SCREEN_WIDTH + r.lo);
-                for (uint16_t c = w / 4; c; --c) *d++ = *s++;
+        uint32_t o = (uint32_t)y * (SCREEN_WIDTH / 8) + r.lo / 8;
+        if (!presenting) {
+            for (uint16_t p = 0; p < SCREEN_PLANES; ++p) {
+                copySpan(display->bm[back].Planes[p] + o, display->bm[back ^ 1].Planes[p] + o, w / 8);
             }
-            chunky = staging;
+            display->queue.clear(back, y++);
+            continue;
         }
-        c2p(chunky, w, end - y, r.lo, y, &display->bm[back]);
+        if (w == SCREEN_WIDTH) {
+            while (end < SCREEN_HEIGHT && display->queue.rows[back][end].lo == 0 &&
+                   display->queue.rows[back][end].hi == SCREEN_WIDTH) ++end;
+        }
+        c2pView(display->frame, (uint32_t)y * SCREEN_WIDTH + r.lo, w, end - y, display->bm[back].Planes[0] + o);
+        if (display->patch) patchOver(display->patch, r.lo, r.hi, y, end, &display->bm[back]);
         for (; y < end; ++y) display->queue.clear(back, y);
     }
     Pointer::present(back);
@@ -712,20 +759,23 @@ void Swotl::finishDisplayUpdate(uint16_t back)
     Enable();
 }
 
-void Swotl::present(const uint8_t* frame, const struct plat_rect* rects, int32_t n)
+void Swotl::present(const uint8_t* frame, const struct plat_rect* rects, int32_t n, const struct plat_patch* patch)
 {
     uint16_t back = beginDisplayUpdate();
     display->frame = frame;
+    display->patch = patch;
     for (int32_t k = 0; k < n; ++k) {
         const struct plat_rect* r = &rects[k];
         display->queue.mark(r->x0, r->y0, r->x1, r->y1);
     }
-    finishDisplayUpdate(back);
+    finishDisplayUpdate(back, true);
+    display->patch = 0;
 }
 
-extern "C" void plat_present(const uint8_t* frame, const struct plat_rect* rects, int32_t n)
+extern "C" void plat_present(const uint8_t* view, const struct plat_rect* rects, int32_t n,
+                             const struct plat_patch* patch)
 {
-    if (Swotl::application) Swotl::application->present(frame, rects, n);
+    if (Swotl::application) Swotl::application->present(view, rects, n, patch);
 }
 
 extern "C" void plat_palette(const uint8_t* dac)
@@ -737,7 +787,7 @@ extern "C" void plat_palette(const uint8_t* dac)
 
 extern "C" void plat_present_ega(const uint8_t* planes, const struct plat_rect* rects, int32_t n)
 {
-    if (Swotl::application) Swotl::application->present(planes, rects, n);
+    if (Swotl::application) Swotl::application->present(planes, rects, n, 0);
 }
 
 extern "C" void plat_palette_ega(const uint8_t* colours)

@@ -46,6 +46,7 @@ DS = 0x43CD
 ARROW = (6, 7, 0, 0, 0x0600)
 CROSS = (7, 7, -3, -3, 0x062A)
 FRAME = 0x900000
+PATCH = FRAME + 64000
 PLANTS = {
     "hotspot": ("word(POINTER_X) + word(POINTER_HOT_X)", "word(POINTER_X) - word(POINTER_HOT_X)"),
     "equality": ("(int16_t)(y0 + r), p)) {", "(int16_t)(y0 + r), p) && 0) {"),
@@ -139,9 +140,23 @@ class Model:
         return screen, saved
 
     def mask(self):
-        self.call("rt_pointer_mask", FRAME)
+        """rt_pointer_mask, then as video.c in mode 13h: rt_pointer_patch over
+        the masked box in whole 32-pixel groups (guest order, at PATCH), pasted
+        into the frame."""
+        self.call("rt_pointer_mask", 0)
         got = self.h.mem(self.h.syms["rt_pointer"], H.POINTER_BYTES)
-        return got, self.h.mem(FRAME, 64000)
+        frame = bytearray(self.h.mem(FRAME, 64000))
+        if got[0]:
+            mx0, my0, mx1, my1 = struct.unpack(">4H", got[10:18])
+            x0, x1 = mx0 & ~31, (mx1 + 31) & ~31
+            stride = x1 - x0
+            box = b"".join(frame[y * 320 + x0:y * 320 + x1] for y in range(my0, my1))
+            self.h.e.write(PATCH, box)
+            self.call("rt_pointer_patch", PATCH, x0, my0, stride)
+            box = self.h.mem(PATCH, len(box))
+            for y in range(my0, my1):
+                frame[y * 320 + x0:y * 320 + x1] = box[(y - my0) * stride:(y - my0 + 1) * stride]
+        return got, bytes(frame)
 
 
 def expect_shown(m, shape, x, y, other, box):

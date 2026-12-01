@@ -24,9 +24,9 @@ order, scratch writes and tables are kept.
 | `B8A1` `BB70` `BD68` `D69C` `4DAE` `FDE0` | facing, classify, edges, line, sprites, terrain | none; TFH originals `2F822` `2FA12` `2FBB2` `30486` `2BACE` as reference (`FDE0` not importable) | — | 0–9 |
 | `BFD1` | rasterizer | none (no TFH equivalent) | — | ≥ 2 |
 
-Already equivalent: chunky buffers in Fast RAM; C2P (SWOTL runs Kalms'
-`c2p1x1_8_c5_bm` on changed rows; the slave's `c2p_merge` is the same technique for 4-bit
-chunky). The slave drops intermediate global writes it proved dead (`xform20`: ~60
+Already equivalent: chunky buffers in Fast RAM; C2P (SWOTL runs a copy-free derivative
+of Kalms' `c2p1x1_8_c5_030_2` on changed rows; the slave's `c2p_merge` is the same
+technique for 4-bit chunky). The slave drops intermediate global writes it proved dead (`xform20`: ~60
 accesses per call); the native contract compared every byte's write history (U3) until
 irq-plan I9, now the final state (RC5), so such stores may go.
 The slave's `tools/xform_check.py` models TFH's originals: test ideas only.

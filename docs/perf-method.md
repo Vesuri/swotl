@@ -43,7 +43,8 @@ its binding rules: [speed-plan.md](speed-plan.md).
   `deliver_guest` (I6).
 - **C2P bench**: `tools/c2p_bench/` (README): the VGA present path outside the game on
   captured presents, per C2P variant on an `AMIGA_SETUP` machine; copy and conversion times
-  (CIA-B TOD) and every back bitmap checked against a bit-level reference.
+  (CIA-B TOD) and every back bitmap checked against a bit-level reference. Its copy-free
+  kernels come from `tools/c2p_reversed.py`, which also derives the game's (`amiga/Makefile`).
 - **Paired runs**: `tools/ab_runs.py freeze ARM`, then `bench|frames|flyby|meter
   SESSION ARM...`: interleaved runs of frozen arms, tool fingerprints checked per run,
   results never overwritten, captures deleted after reporting (flyby: a

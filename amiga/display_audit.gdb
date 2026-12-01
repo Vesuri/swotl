@@ -1,7 +1,9 @@
 # Queued-display audit. Filled in by display_audit.sh; @OUT@ is relative
 # to amiga/. Expected pixels are captured from guest RAM at plat_present,
-# never from the converted bitmap, with the presented frame and the pointer
-# state (rt_pointer) for the sprites; palette-only queues keep that snapshot.
+# never from the converted bitmap, with the presented frame (the view as
+# passed, reversed, and the pointer's patch: its box, then its pixels; zeros
+# for none) and the pointer state (rt_pointer) for the sprites; palette-only
+# queues keep that snapshot.
 # EGA (amiga_ega_planes set, ecs-plan E8): page 0 of the model's four planes
 # (16,000 bytes each, plane-major as the presented frame) at plat_present_ega,
 # the attribute palette with the DAC.
@@ -27,7 +29,15 @@ commands
     set $g = *(unsigned char **)&rt_guest - 0xa0000
     dump binary memory @OUT@/latest.bin $g-63999 $g+1
     set $f = *(char **)($sp+4)
-    dump binary memory @OUT@/latest-frame.bin $f $f+64000
+    dump binary memory @OUT@/latest-frame.bin $f-64000 $f
+    set $pp = *(unsigned short **)($sp+16)
+    if $pp
+      dump binary memory @OUT@/latest-patch.bin $pp $pp+4
+      set $px = *(char **)($pp+4)
+      append binary memory @OUT@/latest-patch.bin $px $px+($pp[2]-$pp[0])*($pp[3]-$pp[1])
+    else
+      shell cp @OUT@/nopatch.bin @OUT@/latest-patch.bin
+    end
     set $pt = (char *)amiga_pointer_state
     dump binary memory @OUT@/latest-pointer.bin $pt $pt+amiga_pointer_bytes
   end
@@ -45,9 +55,22 @@ commands
     append binary memory @OUT@/latest.bin $e+0x30000 $e+0x30000+16000
     set $f = *(char **)($sp+4)
     dump binary memory @OUT@/latest-frame.bin $f $f+64000
+    shell cp @OUT@/nopatch.bin @OUT@/latest-patch.bin
     set $pt = (char *)amiga_pointer_state
     dump binary memory @OUT@/latest-pointer.bin $pt $pt+amiga_pointer_bytes
   end
+  continue
+end
+break *c2p030n
+commands
+  silent
+  set $p0 = (unsigned char *)amiga_bitmap.Planes[0]
+  if (unsigned char *)$a1 >= $p0 && (unsigned char *)$a1 < $p0 + 64000
+    printf "DISPLAY_AUDIT writing shown bitmap\n"
+    detach
+    quit 1
+  end
+  set $conversions = $conversions + 1
   continue
 end
 break *c2p1x1_8_c5_bm
@@ -69,6 +92,7 @@ commands
   if $n >= $last + 20
     shell cp @OUT@/latest.bin @OUT@/queued.bin
     shell cp @OUT@/latest-frame.bin @OUT@/queued-frame.bin
+    shell cp @OUT@/latest-patch.bin @OUT@/queued-patch.bin
     shell cp @OUT@/latest-pointer.bin @OUT@/queued-pointer.bin
     dump binary memory @OUT@/queued.dac rt_dac rt_dac+768
     if amiga_ega_planes
@@ -94,6 +118,7 @@ commands
     eval "shell cp @OUT@/queued.bin @OUT@/%02d-chunky.bin", $k
     eval "shell cp @OUT@/queued.dac @OUT@/%02d-dac.bin", $k
     eval "shell cp @OUT@/queued-frame.bin @OUT@/%02d-frame.bin", $k
+    eval "shell cp @OUT@/queued-patch.bin @OUT@/%02d-patch.bin", $k
     eval "shell cp @OUT@/queued-pointer.bin @OUT@/%02d-pointer.bin", $k
     if amiga_ega_planes
       eval "shell cp @OUT@/queued.regs @OUT@/%02d-regs.bin", $k

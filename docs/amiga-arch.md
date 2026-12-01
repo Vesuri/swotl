@@ -89,12 +89,16 @@ by `Disable`/`Enable` (L20).
 
 - **Mode.** 320×200, eight non-interleaved planes, 40-byte rows; the framework
   programs AGA wide fetches and DIW `$38..$ff`. Plane allocations are 8-byte aligned.
-- **Surfaces.** Translated drawing writes guest VGA memory. The runtime snapshots
-  published dirty rectangles into persistent chunky storage with 32 bytes of C2P
-  lookahead; the platform alone converts to bitplanes.
-- **Conversion.** Kalms `c2p1x1_8_c5_bm`: full-width bands in one call, narrower
-  rectangles row by row. Dirty bounds originate in guest painter stores, never
-  framebuffer comparisons.
+- **Surfaces.** Translated drawing writes guest VGA memory. At a present the runtime
+  passes the view itself (byte-reversed guest memory, no copy) and the masked pointer's
+  box as a guest-order patch (`platform.h` `plat_present`); the platform alone converts
+  to bitplanes. The view runs on after the call: a palette change copies a bitmap's
+  dirty rows from the other bitmap, which holds the last published frame.
+- **Conversion.** `c2p030n` (`c2p_view.s`, `tools/c2p_reversed.py` at build time from
+  Kalms' `c2p1x1_8_c5_030_2`, the byte reversal folded into its merges): full-width
+  bands in one call, narrower rows one by one; its 32,004-byte pass-1 buffer is allocated
+  in VGA only. The patch goes over the converted rows by `c2p1x1_8_c5_bm`. Dirty bounds
+  originate in guest painter stores, never framebuffer comparisons.
 - **Buffering.** Two Chip bitmaps and two complete copper lists. Each bitmap retains
   dirty rows until its own conversion, including updates superseded before a VBI.
   Main withdraws the pending list before writing its bitmap; VERTB publishes only

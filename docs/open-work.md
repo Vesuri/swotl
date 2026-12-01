@@ -38,7 +38,8 @@ speed work: [speed-plan.md](speed-plan.md).
     FM cache and render loop, flyby `fm_field` −24.4%/call, bench +0.20% accepted by the user as noise; F5 kept:
     `BFD1` scanline loop, meter −0.0167%, flyby `BFD1` −2.1%/call; F9 kept: SPAZ
     OPL delay loops, meter −1.4996%, flyby `0CEE` −36.4%/call; F10 kept: one c2p per run of equal
-    partial-width rows, flyby `Swotl::present` −3.2%/call); ranked plan F0–F10,
+    partial-width rows, flyby `Swotl::present` −3.2%/call; F11 kept: copy-free 68030 C2P,
+    flyby `present` −37.8%/call); ranked plan F0–F10,
     approved under U9: native-plan F.
     F5 covers the R46 priority searches and R47 expiry/advance inside the
     whole `BFD1` row.

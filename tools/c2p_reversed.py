@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Derive copy-free 68030 C2Ps from Kalms' c2p1x1_8_c5_030_2.s (unchanged).
 
-  reversed_kernel.py KALMS.s OUT.s [--mode network|swap] [--prefix NAME]
+  c2p_reversed.py KALMS.s OUT.s [--mode network|swap] [--prefix NAME]
 
 The game keeps guest memory byte-reversed (runtime.h; pixel i of the view at
 host TOP - i, TOP + 1 long-aligned): a long read at descending addresses holds
@@ -21,7 +21,12 @@ network: no swap. The inverted byte-index bits (16 and 8 within a long) reach
          1x2 tails reorder a store or prefetch and take a free register as
          their temporary.
 
-Edits are by line of the pinned source (AmigaXDev manifest/kalms-c2p.sha256),
+Both modes: the pass-1 buffer (CHUNKYXMAX * CHUNKYYMAX / 2 bytes, then 4 for
+the final prefetch) is the caller's, its address in PREFIX_fastbuf (a long), so
+a program that converts only in some modes allocates it only then.
+
+Users: the game (amiga/Makefile, src/platform/amiga/c2p_view.s) and
+tools/c2p_bench. Edits are by line of the pinned source (AmigaXDev manifest/kalms-c2p.sha256),
 each line's text checked first: another revision fails loudly.
 """
 import argparse
@@ -60,6 +65,9 @@ def derive(src, mode, prefix):
         if mode == 'network' and n == 301:
             continue                        # moved below the swapped 1x2 merge
         edit(n, f'move.l (a0)+,{r}', new)
+    edit(120, f'lea {NAME}_fastbuf,a3', f'\tmove.l\t{NAME}_fastbuf,a3')
+    edit(320, f'lea {NAME}_fastbuf,a0', f'\tmove.l\t{NAME}_fastbuf,a0')
+    edit(457, f'{NAME}_fastbuf ds.b CHUNKYXMAX*CHUNKYYMAX/2', [f'\tXDEF\t{NAME}_fastbuf', f'{NAME}_fastbuf\tds.l\t1'])
     if mode == 'swap':
         edit(186, 'bra.s .start1', '\tbra.w\t.start1')     # the swaps put it out of byte range
     else:

@@ -27,8 +27,8 @@ $(OUT)/dump-$(DUMP_AT): | $(OUT)
 	rm -f $(OUT)/dump-*; touch $@
 $(OUT)/k030.o: k030.s $(SHARE)/kalms-c2p/c2p1x1_8_c5_030_2.s | $(OUT)
 	$(VASM) $(VASMFLAGS) -o $@ $<
-$(OUT)/c2p030s.s $(OUT)/c2p030n.s: $(OUT)/c2p030%.s: reversed_kernel.py $(SHARE)/kalms-c2p/c2p1x1_8_c5_030_2.s | $(OUT)
-	python3 reversed_kernel.py $(SHARE)/kalms-c2p/c2p1x1_8_c5_030_2.s $@ --mode $(if $(filter s,$*),swap,network)
+$(OUT)/c2p030s.s $(OUT)/c2p030n.s: $(OUT)/c2p030%.s: ../c2p_reversed.py $(SHARE)/kalms-c2p/c2p1x1_8_c5_030_2.s | $(OUT)
+	python3 ../c2p_reversed.py $(SHARE)/kalms-c2p/c2p1x1_8_c5_030_2.s $@ --mode $(if $(filter s,$*),swap,network)
 $(OUT)/k030%.o: k030%.s $(OUT)/c2p030%.s | $(OUT)
 	$(VASM) $(VASMFLAGS) -I$(OUT) -o $@ $<
 $(OUT)/bench.elf: $(GAME_OBJ) $(OUT)/bench.o $(OUT)/k030.o $(OUT)/k030s.o $(OUT)/k030n.o

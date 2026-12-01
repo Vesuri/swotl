@@ -24,11 +24,11 @@ Variants:
 
 | Name | Path |
 |---|---|
-| `game` | the runtime's byte-swapping copy, F10's gather, `c2p1x1_8_c5_bm` |
+| `game` | the game's path before `030net`: the runtime's byte-swapping copy, F10's gather, `c2p1x1_8_c5_bm` |
 | `030` | the copy, Kalms `c2p1x1_8_c5_030_2`; full-width runs one call, narrower rows one each |
 | `hybrid` | `030` for full-width runs, `game` for the rest |
-| `030swap` | no copy: `reversed_kernel.py --mode swap` (each long byte-swapped) |
-| `030net` | no copy: `reversed_kernel.py` (the swap folded into the merges) |
+| `030swap` | no copy: `tools/c2p_reversed.py --mode swap` (each long byte-swapped) |
+| `030net` | no copy: `tools/c2p_reversed.py` (the swap folded into the merges; the game's since this kernel) |
 
 Debugging a variant: `make -C tools/c2p_bench DUMP_AT=0xVVKKKK` (variant V,
 present K) and `DUMP=1 tools/c2p_bench/run.sh SETUP OUT` save that back bitmap

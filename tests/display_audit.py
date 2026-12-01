@@ -8,7 +8,8 @@ pointer sprites over it (tests/amiga_sprites.py) must equal the snapshot once
 the sprite is shown (it follows a state held for a field). Palette: the
 guest DAC, entry F9h holding the stolen colour.
 Planes: bit k of a pixel in plane k, MSB first, BytesPerRow from the log;
-the chunky dump is reversed (guest RAM lies reversed below rt_guest).
+the chunky dump is reversed (guest RAM lies reversed below rt_guest), as is
+the presented view (platform.h plat_present, with the pointer's patch).
 EGA (bytes per row 80, ecs-plan E8): four hires planes; the presented frame
 and the model's page 0 plane-major (16,000 bytes a plane), the pointer's
 logical pixels two hires pixels (tests/amiga_sprites.compose_ega); colours:
@@ -23,6 +24,22 @@ import sys
 from pathlib import Path
 
 import amiga_sprites as S
+
+
+def presented(d: Path, k: int) -> bytes:
+    """The VGA frame plat_present was given: the view (dumped reversed) with
+    the patch's box (x0, y0, x1, y1, then its guest-order pixels) over it."""
+    frame = bytearray((d / f"{k:02d}-frame.bin").read_bytes()[::-1])
+    patch = (d / f"{k:02d}-patch.bin").read_bytes()
+    x0, y0, x1, y1 = struct.unpack(">4H", patch[:8])
+    if x1:
+        if x0 % 32 or x1 % 32 or not (x0 < x1 <= 320 and y0 < y1 <= 200) or \
+                len(patch) != 8 + (x1 - x0) * (y1 - y0):
+            raise ValueError(f"capture {k}: patch box {x0, y0, x1, y1}, {len(patch) - 8} pixels")
+        for y in range(y0, y1):
+            o = 8 + (y - y0) * (x1 - x0)
+            frame[y * 320 + x0:y * 320 + x1] = patch[o:o + x1 - x0]
+    return bytes(frame)
 
 
 def shown(planes: list[bytes], bpr: int) -> bytes:
@@ -123,7 +140,7 @@ def main() -> int:
         if len(want) != 64000 or any(len(p) != int(bpr) * 200 for p in planes):
             raise ValueError("short display capture")
         got = shown(planes, int(bpr))
-        frame = (d / f"{k:02d}-frame.bin").read_bytes()
+        frame = presented(d, k)
         pointer = (d / f"{k:02d}-pointer.bin").read_bytes()
         sprites = (d / f"{k:02d}-sprites.bin").read_bytes()
         dac = bytearray((d / f"{k:02d}-dac.bin").read_bytes())

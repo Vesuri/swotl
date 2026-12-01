@@ -217,6 +217,10 @@ static void convert_hybrid(uint16_t back, uint16_t)
     }
 C2P_REVERSED(c2p030s)
 C2P_REVERSED(c2p030n)
+// Their pass-1 buffer is the caller's (c2p_reversed.py): a full screen's half,
+// then 4 bytes for the final prefetch.
+extern "C" uint8_t *c2p030s_fastbuf, *c2p030n_fastbuf;
+__attribute__((aligned(4))) static uint8_t pass1[W * H / 2 + 4];
 
 // No copy: full-width runs in one call, narrower rows one by one, straight
 // from the view.
@@ -285,6 +289,7 @@ int main(int, char**)
     results.presents = n;
     results.reps = REPS;
     results.variants = VARIANTS;
+    c2p030s_fastbuf = c2p030n_fastbuf = pass1;
     static uint32_t copper[2][400];
     static CopperList* list;
     for (uint16_t b = 0; b < 2; ++b) {

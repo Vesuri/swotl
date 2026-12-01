@@ -310,9 +310,9 @@ caller's DS where the I2 analysis cannot see it; host runs check, I3) and `irq-s
   per inch (user 2026-10-29). Mode set marks the whole
   frame; DAC block sets go to `plat_palette` at once. No frame is read to
   find changes. Amiga (machine taken over, `Swotl.cpp`): an 8-plane copper
-  display (framework `CopperList`/`Bitmap`), Kalms `c2p1x1_8_c5_bm` per
-  rectangle (one call per full-width band, per row otherwise) into the
-  inactive bitmap. Both bitmaps retain dirty rows since their own last
+  display (framework `CopperList`/`Bitmap`), a copy-free derivative of
+  Kalms' `c2p1x1_8_c5_030_2` straight from guest memory (one call per
+  full-width band, per row otherwise) into the inactive bitmap. Both bitmaps retain dirty rows since their own last
   conversion. A pending frame is withdrawn before reuse; updates can
   coalesce without waiting. Each bitmap has a complete
   copper list and palette. VERTB switches lists before input, only at beam

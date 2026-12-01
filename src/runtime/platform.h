@@ -43,11 +43,19 @@ void plat_timer_rate(uint32_t divisor);
  * buttons held (bit 0 left, 1 right, 2 middle). */
 uint32_t plat_mouse(int32_t *dx, int32_t *dy);
 /* Publish rectangles of the 320x200 chunky frame (pixels, ends exclusive, x0
- * and x1 multiples of 32); the rest of the frame is unchanged. The platform
- * may queue the completed image for its next safe display handoff. */
+ * and x1 multiples of 32); the rest of the frame is unchanged. The frame is
+ * the view, guest memory from A0000h as the runtime holds it (runtime.h,
+ * byte-reversed: pixel i at view[-1 - i], view long-aligned), except in the
+ * patch's box (none if patch is 0; x0 and x1 multiples of 32), whose pixels
+ * are patch->pixels in guest order, x1 - x0 a row, 32 readable bytes after
+ * them (the masked pointer, pointer.c). Both hold only until the call
+ * returns: the view then runs on. The platform may queue the completed image
+ * for its next safe display handoff. */
 struct plat_rect { uint16_t x0, y0, x1, y1; };
-void plat_present(const uint8_t *frame, const struct plat_rect *rects, int32_t n);
-/* The DAC changed (256 x 6-bit R, G, B). */
+struct plat_patch { uint16_t x0, y0, x1, y1; const uint8_t *pixels; };
+void plat_present(const uint8_t *view, const struct plat_rect *rects, int32_t n, const struct plat_patch *patch);
+/* The DAC changed (256 x 6-bit R, G, B), over the last published frame (the
+ * view may have run on since). */
 void plat_palette(const uint8_t *dac);
 /* Mode 0Eh (the EGA version, docs/ecs-plan.md): publish rectangles of the
  * 640x200 four-plane frame (plane p at p * 16000, 80 bytes per row, bit 7 the

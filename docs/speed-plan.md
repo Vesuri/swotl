@@ -26,7 +26,7 @@ Method background: [perf-method.md](perf-method.md). Open-work item: 14b.
   guarded edge ordering and merging (all with exact original polls until irq-plan I9).
   F3a replaces `B017` with its divide `B4E2` whole (folding R36 and R37);
   F3b replaces `B52D` with `B54B` whole; F5 `BFD1`'s scanline loop (folds R48); F9
-  SPAZ's OPL delay loops. [irq-plan](irq-plan.md) I8–I10 (user 2026-10-24): no poll
+  SPAZ's OPL delay loops; F11 the copy-free 68030 C2P. [irq-plan](irq-plan.md) I8–I10 (user 2026-10-24): no poll
   checks in production, rows poll-free (RC5), and the deferred rows re-opened (§7 I10).
   Paused under U7, resumed under U9 (2026-10-23): [native-plan.md](native-plan.md#f-flyby-plan).
 - **Frames fixture** (Z1, `9afe0b8`, 2026-10-23): medians 340, 340 and
@@ -570,6 +570,7 @@ details in each commit. Δ is the meter's at the step (weights of its time).
 | ZI | post-irq-plan frames checkpoint (irq-plan I11): 300, 290, 300 ms against pre-irq-plan 330, 330, 320 (no overlap); target unmet | docs | measurement only |
 | L104 | `alignas(4)` on every even-sized global of 4 bytes or more, link audit (open-work 41); bench 5 runs per arm, `b5026d2` → `c28353d`: 69,240 → 69,170 (spans 69,236–69,256 and 69,162–69,172), RAM hash `421afae9…34ba` in all 10 | runtime, Amiga platform, `amiga/Makefile` | outside meter (bench −0.10%) |
 | F10 | rows with equal partial-width bounds gathered into a staging buffer (8 KiB, longs) for one c2p call instead of one per row (`Swotl::finishDisplayUpdate`); arms `ccef3c7` → F10, 5 bench runs: 69,170 → 69,192 (+0.032%, D8; spans 69,165–69,174, 69,177–69,194; RAM hash `421afae9…34ba` in all 10); flyby `Swotl::present` 267,558 → 259,091 cycles/call (−3.2%; 4.52% → 4.38% of the clip), far below the 1.0–1.5% estimate; frames 280, 280, 290 → 290, 300, 290 ms (overlap: no claim), `finishDisplayUpdate` self 0.33% → 0.41–0.50% (the gather); display audit pixels 40/40 on 68030 and 68040 | Amiga platform | outside meter (bench +0.032%, D8) |
+| F11 | copy-free 68030 C2P: the runtime passes the reversed view and a pointer patch (no frame copy, `plat_present`); `c2p030n` (`tools/c2p_reversed.py` from Kalms' `c2p1x1_8_c5_030_2`, the reversal folded into its merges) replaces `c2p1x1_8_c5_bm` and F10's gather; a palette change copies rows from the shown bitmap. C2P bench (40 captured presents, all hashes exact): 68020 −26.3%, 68030 −7.5%, 68040 −20.3%, 68060 −26.4%. Arms `b6fbf17` → F11, 3 bench runs: 69,663 → 69,679 (+0.023%, D8; spans 69,656–69,664, 69,660–69,681; RAM hash `421afae9…34ba` in all 6); flyby `present` 404,994 → 251,747 cycles/call (−37.8%; 6.84% → 4.25% of the clip), 24 frames per 500 fields in both; .text +788, .bss −7,188 bytes, 32,004 bytes Fast allocated in VGA only; display audit 40/40 on 68030, 68040 and EGA | runtime, Amiga platform, `amiga/Makefile` | outside meter (bench +0.023%, D8) |
 | I10 / rest | D5A6 prefix and suffix to the projection call; F9 delay loops O(1) (§2.9 exception); D69C BP once; 4DAE packet loop widened to the span setup (`sprite_row`) | runtime, compute tests | −2.43M together (no per-row I9 runtime baseline) |
 
 No priced translator candidate remains. Unchanged (§2): sync points outside native rows

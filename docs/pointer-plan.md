@@ -28,13 +28,14 @@ stated before running (AGENTS.md validation scope). Evidence: `tmp/pointer/<step
   `00h`, `FEh`; 1 crosshair 7×7, hotspot (−3, −3), colours `F0h`, `FEh`. No others.
 - Amiga display: `FMODE = 3` (16-pixel sprites), DDF `$38`, DIW from `setPlayfield`,
   `BPLCON4 = $0011`, sprite DMA off, sprites cleared at takeover.
-- Frame path: `video.c` `present()` copies changed rows into its persistent chunky frame at
-  a vertical blank's poll point or field task, outside driver calls.
+- Frame path: `video.c` `present()` passes the view (guest memory, no copy) at a vertical
+  blank's poll point or field task, outside driver calls; mode 0Eh copies changed planes.
 
 ## Design
 
 - **Mask.** In `present()`, while every opaque shape pixel in VGA memory equals the shape,
-  replace those pixels in the chunky frame by the save buffer's. The guest's own cursor
+  replace those pixels in the presented frame by the save buffer's (mode 13h: a patch box
+  of whole 32-pixel groups over the view, `plat_present`). The guest's own cursor
   never reaches the bitplanes.
 - **Visibility.** The shape is complete in VGA memory at a present, or not (hidden, partly
   drawn or overwritten: no mask, frame as the reference). The sprite follows that state only

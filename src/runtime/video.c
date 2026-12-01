@@ -150,9 +150,12 @@ uint8_t rt_frame_cap;
 __attribute__((aligned(4))) static uint32_t frame_field;     /* rt_fields when the last poll returned */
 static volatile uint8_t busy;    /* the main thread presents or sets the video mode or DAC */
 __attribute__((aligned(4))) static struct plat_rect rects[200];
-/* Persistent guest-order pixels, plus 32 bytes of Kalms C2P lookahead; in
- * mode 0Eh the shown page's four planes, plane p at p * 16000. */
-__attribute__((aligned(4))) static uint32_t frame[16000 + 8];
+/* Mode 0Eh: the shown page's four planes, plane p at p * 16000. */
+__attribute__((aligned(4))) static uint32_t frame[16000];
+/* Mode 13h: the masked pointer's box (platform.h plat_patch), at most two
+ * 32-pixel groups by RT_POINTER_SIZE rows, plus 32 bytes of C2P lookahead. */
+__attribute__((aligned(4))) static uint32_t patch_pixels[RT_POINTER_SIZE * 64 / 4 + 8];
+static struct plat_patch patch;
 
 /* The display path's memory accesses stay inside busy (a compiler barrier on
  * each side). */
@@ -223,22 +226,32 @@ static void present(void)
     ready = 0;
     rt_present_due = 0;
     if (n && rd8(BDA_MODE) == 0x13) {
-        /* Rows are whole 32-pixel groups and guest memory is reversed at a
-         * long-aligned TOP + 1 (runtime.h): each long, byte-swapped, is four
-         * pixels in guest order. */
-        for (int32_t k = 0; k < n; ++k) {
-            uint32_t w = (uint32_t)(rects[k].x1 - rects[k].x0) / 4;
-            for (uint16_t y = rects[k].y0; y < rects[k].y1; ++y) {
-                uint32_t o = y * 320u + rects[k].x0;
-                const uint32_t *s = (const uint32_t *)rt_span(0xa0000 + o, w * 4);
-                uint32_t *d = frame + o / 4 + w;
+        /* The view as it is; the masked pointer's box of whole 32-pixel
+         * groups in guest order. Guest memory is reversed at a long-aligned
+         * TOP + 1 (runtime.h): each long, byte-swapped, is four pixels. */
+        rt_pointer_mask(0);
+        const struct plat_patch *masked = 0;
+        if (rt_pointer.shown) {
+            patch.x0 = rt_pointer.masked_x0 & (uint16_t)-32;
+            patch.x1 = (uint16_t)((rt_pointer.masked_x1 + 31) & -32);
+            patch.y0 = rt_pointer.masked_y0;
+            patch.y1 = rt_pointer.masked_y1;
+            uint32_t w = (uint32_t)(patch.x1 - patch.x0) / 4;
+            uint32_t *d = patch_pixels;
+            for (uint16_t y = patch.y0; y < patch.y1; ++y) {
+                const uint32_t *s = (const uint32_t *)rt_span(0xa0000 + y * 320u + patch.x0, w * 4);
+                d += w;
                 for (uint32_t c = w; c; --c) {
                     *--d = __builtin_bswap32(*s++);
                 }
+                d += w;
             }
+            rt_pointer_patch((uint8_t *)patch_pixels, (int16_t)patch.x0, (int16_t)patch.y0,
+                             (uint16_t)(patch.x1 - patch.x0));
+            patch.pixels = (const uint8_t *)patch_pixels;
+            masked = &patch;
         }
-        rt_pointer_mask((uint8_t *)frame);
-        plat_present((const uint8_t *)frame, rects, n);
+        plat_present(rt_span(0xa0000, 1) + 1, rects, n, masked);
     } else if (n && ega) {
         /* Page 0 (the CRTC start never changes) per plane. */
         uint8_t *f = (uint8_t *)frame;

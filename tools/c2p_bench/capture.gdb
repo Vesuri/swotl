@@ -23,7 +23,6 @@ while $k < 40
   set $g = *(unsigned char **)&rt_guest - 0xa0000
   eval "dump binary memory ../tmp/c2p/capture/p%02d.vram %u %u", $k, $g-63999, $g+1
   eval "dump binary memory ../tmp/c2p/capture/p%02d.rect %u %u", $k, $r, $r + 8 * $c
-  eval "dump binary memory ../tmp/c2p/capture/p%02d.frame %u %u", $k, *(unsigned int *)($sp + 4), *(unsigned int *)($sp + 4) + 64000
   printf "PRESENT %d rects %d field %d\n", $k, $c, amiga_frames
   set $k = $k + 1
 end
