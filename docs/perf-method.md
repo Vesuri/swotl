@@ -41,6 +41,9 @@ its binding rules: [speed-plan.md](speed-plan.md).
   ([irq-plan.md](irq-plan.md) I1); the same scopes and `rt_irq_interrupt` at
   interrupt level (supervisor stack), and tick latency from `cia_tick` to its
   `deliver_guest` (I6).
+- **C2P bench**: `tools/c2p_bench/` (README): the VGA present path outside the game on
+  captured presents, per C2P variant on an `AMIGA_SETUP` machine; copy and conversion times
+  (CIA-B TOD) and every back bitmap checked against a bit-level reference.
 - **Paired runs**: `tools/ab_runs.py freeze ARM`, then `bench|frames|flyby|meter
   SESSION ARM...`: interleaved runs of frozen arms, tool fingerprints checked per run,
   results never overwritten, captures deleted after reporting (flyby: a
