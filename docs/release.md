@@ -106,8 +106,10 @@ whdload.de archive. Sibling shape:
   `f8e4c853513047d38ddf02741e53103af72956975852499874a56a7f03fb4460`. Code since 1.2: F11's
   copy-free C2P (`6535dac`, its gates there) and `b6fbf17` (FM output byte-identical). Audits:
   `make release`, `smoke-release`, `test-install-data`, `test-release-installer`,
-  `test-amiga-workbench`, `test-whdload` (21 runs, no alert), `make github-release`'s
-  `release-check` (two clean builds compared).
+  `test-amiga-workbench`, `test-whdload` (21 runs, no alert); a second `make release` after
+  removing `build/amiga-release`, `build/whdload`, `build/install-data` and the 1.3 files of
+  `dist/`: both archives and the exe byte-identical (SWOTL's `release-check` only reruns the
+  checker).
 
 ## Package layout (converged)
 
