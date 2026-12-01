@@ -97,6 +97,17 @@ whdload.de archive. Sibling shape:
   `test-amiga-workbench`, `smoke-release`, `test-install-data`; code since 1.1 is the start-up
   reads of `3a3ecc8` (its own gates there); no `make gates` or bench (translator unchanged).
   One `a3000` suite run showed host exec alert `0100000F` (open-work 47); 18 repeats clean.
+- SWOTL 1.3 (01.12.2026, built from `dbbd122`): `SWotL-1.3.lha` 581,470 bytes, SHA-256
+  `8e01253f667f308986897e9fed4da5b24486a04afba32522406334d05b71a9fd`; `SWotL-1.3-whdload.lha`
+  38,627 bytes, `d52df341ab13854bffdcc84313a2ce5af023534d783d7937f266863ff5d7c6a1`; exe
+  `3fe6769e111e3badbe39c440abf7bf3b633556ee16f915b1e40c8d5f3739ae09` (1,457,392 bytes); slaves
+  `SWotL.slave` `a571896d6d25c00fd5d20d1941ca3bf66e7d05ebac38717b140f3911753da3ce`,
+  `SWotL512K.slave` `2a9db761b7f9463158976e8577cc84b522aefa1be9eee841591bbe31c1e49b9d`; helper
+  `f8e4c853513047d38ddf02741e53103af72956975852499874a56a7f03fb4460`. Code since 1.2: F11's
+  copy-free C2P (`6535dac`, its gates there) and `b6fbf17` (FM output byte-identical). Audits:
+  `make release`, `smoke-release`, `test-install-data`, `test-release-installer`,
+  `test-amiga-workbench`, `test-whdload` (21 runs, no alert), `make github-release`'s
+  `release-check` (two clean builds compared).
 
 ## Package layout (converged)
 
