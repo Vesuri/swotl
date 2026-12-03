@@ -107,7 +107,7 @@ def main():
     for f in (base / 'state').glob('*.uss'):    # a resumed state would skip the start
         f.unlink()
 
-    fsuae = os.environ.get('FSUAE_MMU' if mmu else 'FSUAE', 'fs-uae')
+    fsuae = os.environ.get('FSUAE', 'fs-uae')
     extra = {'68030': ['--uae_mmu_model=68030'],
              '68040': ['--uae_mmu_model=68040', '--uae_fpu_model=68040'],
              '68060': ['--uae_mmu_model=68060', '--uae_fpu_model=68060']}.get(cpu, []) if mmu else []

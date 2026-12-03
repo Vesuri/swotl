@@ -39,8 +39,8 @@ provenance is in brackets.
   `docs/index.md` (installed by AmigaXDev `make share`); Developer CD 2.1 `$ADCD` (RKMs,
   Hardware Manual, autodocs); AGA registers `$AGA_GUIDE`; NDK 3.2 `ndk/`; Kalms c2p
   `kalms-c2p/` (vendor what is used); framework `$AMIGA_FRAMEWORK`; emulators `$FSUAE_APROF`
-  (exact cycles per PC: `monitor aprof start`/`stop FILE`) and `$FSUAE_MMU` (cached 040/060
-  MMU correction).
+  (exact cycles per PC: `monitor aprof start`/`stop FILE`); every native build, `$FSUAE_ARM`
+  included, carries the 040/060 MMU and cache fix.
 - Generic toolchain rules (space-free install path, matched gcc/gdb/elf2hunk/FS-UAE, flags,
   link audits, `elf2hunk`): AmigaXDev `docs/reference/port-toolchain.md`; paths and variables:
   AmigaXDev `docs/environment.md`.

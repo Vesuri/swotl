@@ -13,8 +13,6 @@ EXE="$ROOT/build/c2p_bench/bench.exe" ELF="$ROOT/build/c2p_bench/bench.elf"
 [ -f "$EXE" ] || { echo "build first: make -C tools/c2p_bench"; exit 1; }
 mkdir -p "$ROOT/tmp/c2p" && cd "$ROOT/tmp/c2p" || exit 1
 export AMIGA_SETUP="$SETUP" FSUAE_RUN="run-$SETUP-$$" DEBUG=1 SOUND=0 WINDOW="${WINDOW:-back}"
-# MMU models need the fixed build (tools/test_whdload.py does the same).
-case "$SETUP" in a1200-0[346]0|a3000*) FSUAE="$FSUAE_MMU" ;; esac
 RUN="$FSUAE_RUN"; DH0="$RUN/dh0"; DH1="$RUN/dh1"
 mkdir -p "$DH0/s" "$DH1" "$RUN/state"
 printf 'cd dh1:\nbench\n' > "$DH0/s/startup-sequence"

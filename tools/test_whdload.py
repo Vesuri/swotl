@@ -33,9 +33,9 @@ VBR of a 68020) ends it with COREDUMP and the dump is judged:
 run mode passes NOWRITECACHE, as the ReadMe asks of 8 MiB machines (exit hang).
 The MemFree slave's low-water marks (Chip, Fast) are read from its $100 slot.
 --installed runs an installed SWotL drawer as it is (slave, data/SWotL, data).
---setup a1200-040: full 68040 with its MMU and FPU, JIT off, on $FSUAE_MMU;
+--setup a1200-040: full 68040 with its MMU and FPU, JIT off, on the native build ($FSUAE_ARM);
 the report must show TC=8000 (translation on; AmigaXDev whdload-mmu.md).
---setup a1200-030: full 68030 with its MMU on $FSUAE_MMU; WHDLoad uses the MMU
+--setup a1200-030: full 68030 with its MMU on the native build ($FSUAE_ARM); WHDLoad uses the MMU
 only with its MMU option (--whdload-mmu). --setup a1200-060: as the 68040, TC=8000 too.
 These setups emulate the data cache. --setup a3000 (A3000, ECS, 68030 + MMU,
 2 MB Chip), a500+-020 (A500+, ECS, 1 MB Chip) and a500-020 (A500, OCS,
@@ -253,7 +253,7 @@ def main():
         f'CD DH1:\n{command} >DH0:result\n'
         'If WARN\nEcho failed >DH0:failed\nElse\nEcho passed >DH0:passed\nEndIf\n')
 
-    fsuae = os.environ.get('FSUAE_MMU' if mmu else 'FSUAE', 'fs-uae')
+    fsuae = os.environ.get('FSUAE', 'fs-uae')
     # Data-cache emulation needs the compatible core and, with directory drives, the
     # indirect UAE board (AmigaXDev headless-fsuae.md); otherwise FS-UAE drops it.
     cpu = {'68030': ['--uae_mmu_model=68030'],
