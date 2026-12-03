@@ -47,7 +47,11 @@ struct CopperList {
 static void Disable() {}
 static void Enable() {}
 static void amiga_display_queued(uint32_t) {}
-static void c2p(const void*, int, int, int, int, BitMap*) { assert(false); }
+// No rows are marked here: neither the view's conversion nor the pointer's
+// patch may run (F11's present path).
+struct plat_patch;
+static void c2pView(const uint8_t*, uint32_t, int32_t, int32_t, uint8_t*) { assert(false); }
+static void patchOver(const struct plat_patch*, uint16_t, uint16_t, uint16_t, uint16_t, BitMap*) { assert(false); }
 static const unsigned SCREEN_HEIGHT = 200, SCREEN_WIDTH = 320;
 // The VGA path (ecs-plan E5: rt_ega 0); the EGA methods must not run.
 static const uint8_t rt_ega = 0;
@@ -64,7 +68,7 @@ struct SWotL {
     uint32_t buildPalette(uint16_t);
     uint16_t beginDisplayUpdate();
     void setPalette(const uint8_t*);
-    void finishDisplayUpdate(uint16_t);
+    void finishDisplayUpdate(uint16_t, bool);
     uint32_t buildPaletteEGA(uint16_t) { assert(false); return 0; }
     void setPaletteEGA(const uint8_t*) { assert(false); }
 };
@@ -109,7 +113,7 @@ int main() {
             for (auto& v : want) v = rng();
             app.setPalette(want); ++changed;
         } else {
-            app.finishDisplayUpdate(app.beginDisplayUpdate()); ++same;
+            app.finishDisplayUpdate(app.beginDisplayUpdate(), true); ++same;
         }
         assert(d.queue.shown == shown);
         assert(!std::memcmp(old, lists[shown].rgb, sizeof old));
@@ -120,7 +124,7 @@ int main() {
     // Both physical buffers must inherit the latest palette, even when only
     // subsequent image publications cause the second to become visible.
     for (unsigned n = 0; n < 4; ++n) {
-        app.finishDisplayUpdate(app.beginDisplayUpdate());
+        app.finishDisplayUpdate(app.beginDisplayUpdate(), true);
         check(d.queue.flip());
     }
     assert(flips > 100 && replaced > 100 && changed > 100 && same > 100);
@@ -132,11 +136,10 @@ def run(source, good):
     state = body(source, 'struct DisplayState {') + ';'
     names = ['uint32_t SWotL::buildPalette(', 'uint16_t SWotL::beginDisplayUpdate(',
              'void SWotL::setPalette(', 'void SWotL::finishDisplayUpdate(']
-    # Production's own constants, Long and the c2p staging buffer (F10).
+    # Production's own constants and Long.
     lines = [l for l in source.splitlines()
-             if re.match(r'#define (EGA_\w+|STAGING_BYTES) ', l) or re.match(r'typedef .* Long;', l)
-             or re.match(r'.*static uint8_t staging\[', l)]
-    assert any('STAGING_BYTES' in l for l in lines) and any('Long;' in l for l in lines), lines
+             if re.match(r'#define (EGA_\w+|SCREEN_PLANES) ', l) or re.match(r'typedef .* Long;', l)]
+    assert any('SCREEN_PLANES' in l for l in lines) and any('Long;' in l for l in lines), lines
     code = PRELUDE + '\n'.join(lines) + '\n' + state + DECL + '\n'.join(body(source, n) for n in names) + HARNESS
     with tempfile.TemporaryDirectory(prefix='display-palette-', dir=ROOT / 'tmp') as name:
         p = Path(name)
