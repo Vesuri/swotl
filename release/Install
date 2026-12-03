@@ -91,7 +91,7 @@
 (set #tfh
   (askchoice
     (prompt "Which sound effects should the game use?")
-    (help "The game's own sound effects use AdLib FM synthesis. Their Finest Hour sampled sound effects need the file sfx.rsc (108,002 bytes) from an installed Amiga version of Their Finest Hour; files from the PC versions do not work. Change later with the Custom1 tooltype of the SWotL icon.")
+    (help "The game's own sound effects use AdLib FM synthesis. Their Finest Hour sampled sound effects need the file sfx.rsc (108,002 bytes) from an installed Amiga version of Their Finest Hour; files from the PC versions do not work. Change later with the TFH tooltype of the SWotL icon or the Custom1 tooltype of the WHDLoad icons.")
     (choices "Original AdLib" "Their Finest Hour")
     (default #tfh-ready)))
 (if (and #tfh (= #tfh-ready 0))
@@ -124,18 +124,33 @@
   (if (= (exists #unused) 1) (delete #unused (optional "force") (help @delete-help)))
   (set #n (+ #n 1)))
 (copyfiles (source #exe) (dest #data) (newname "SWotL") (help @copyfiles-help))
-; Two icons: SWotL (1 MB Chip or more) and SWotL512K (512 KB Chip, its own slave).
+;SWotL.info starts the program directly (X-Wing's, Wing Commander 2's): Workbench finds
+;the default tool from the drawer, and the program makes the tool file's drawer, data/,
+;current; its tool type TFH selects Their Finest Hour sound.
+(copyfiles (source (tackon #source "SWotL.inf")) (dest #dest) (newname "SWotL.info") (help @copyfiles-help))
+(if #tfh
+  (tooltype (dest (tackon #dest "SWotL")) (setdefaulttool "data/SWotL")
+    (settooltype "Slave") (settooltype "PreLoad") (settooltype "Custom1") (settooltype "TFH" "")
+    (setstack 16384) (noposition))
+  (tooltype (dest (tackon #dest "SWotL")) (setdefaulttool "data/SWotL")
+    (settooltype "Slave") (settooltype "PreLoad") (settooltype "Custom1") (settooltype "TFH")
+    (setstack 16384) (noposition)))
+;Two WHDLoad icons: SWotL (WHDLoad) (1 MB Chip or more) and SWotL512K (WHDLoad) (512 KB
+;Chip, its own slave). An earlier install's SWotL512K icon is replaced by the new one.
+(if (= (exists (tackon #dest "SWotL512K.info")) 1)
+  (delete (tackon #dest "SWotL512K.info") (optional "force") (help @delete-help)))
 (set #n 0)
 (while (< #n 2)
-  (set #icon (select #n "SWotL" "SWotL512K"))
-  (copyfiles (source (tackon #source ("%s.slave" #icon))) (dest #dest) (help @copyfiles-help))
+  (set #slave (select #n "SWotL" "SWotL512K"))
+  (set #icon ("%s (WHDLoad)" #slave))
+  (copyfiles (source (tackon #source ("%s.slave" #slave))) (dest #dest) (help @copyfiles-help))
   (copyfiles (source (tackon #source "SWotL.inf")) (dest #dest) (newname ("%s.info" #icon)) (help @copyfiles-help))
   (if #tfh
     (tooltype (dest (tackon #dest #icon)) (setdefaulttool "WHDLoad")
-      (settooltype "Slave" ("%s.slave" #icon)) (settooltype "PreLoad" "") (settooltype "Custom1" "1")
+      (settooltype "Slave" ("%s.slave" #slave)) (settooltype "PreLoad" "") (settooltype "Custom1" "1")
       (setstack 16384) (noposition))
     (tooltype (dest (tackon #dest #icon)) (setdefaulttool "WHDLoad")
-      (settooltype "Slave" ("%s.slave" #icon)) (settooltype "PreLoad" "") (settooltype "Custom1")
+      (settooltype "Slave" ("%s.slave" #slave)) (settooltype "PreLoad" "") (settooltype "Custom1")
       (setstack 16384) (noposition)))
   (set #n (+ #n 1)))
 (copyfiles (source (tackon #source "ReadMe")) (dest #dest) (infos) (help @copyfiles-help))

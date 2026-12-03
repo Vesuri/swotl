@@ -98,6 +98,6 @@ AmigaXDev's docs (edit them there, then `make share`); this repo keeps what is s
   coverage scenarios, music skip), `make test-amiga`, `make test-amiga-keyboard`, `make test-amiga-workbench`; IRQ0 stress `make
   test-irq-stress` (irq-plan I6); audio `make gates-audio`;
   WHDLoad slave `make whdload`, `make test-whdload`, play `make run-whdload`; release `make release`,
-  `make test-install-data`, `make test-release-installer`; full
+  `make test-install-data`, `make test-release-installer`, `make test-release-workbench`; full
   suite `make gates` (select relevant gates as above); `SetPatch` from
   `$SETPATCH`. Facts: `docs/source-inventory.md`.

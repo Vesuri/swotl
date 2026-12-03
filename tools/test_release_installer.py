@@ -16,7 +16,8 @@ it: getversion refuses it, asked for). The answer is the release executable; an
 archive without SWotL (--archive of the whdload.de one) asks in every mode. SWotLInstallData runs on the emulated 68020; installed game files
 must equal the original DOS ACC install without the files the port never
 opens (test_install.py UNUSED; an earlier install's copies are removed),
-both slaves (SWotL, SWotL512K) with their own icons,
+SWotL.info a direct start (default tool data/SWotL, TFH), both slaves (SWotL,
+SWotL512K) with their own "(WHDLoad)" icons (an earlier SWotL512K.info removed),
 pilots and films must survive Keep and Replace, and a refused source must
 leave the install as it was.
 Inputs are local: ACC images, the DOS ACC install and TFH sfx.rsc (as
@@ -158,6 +159,9 @@ def fixture(mode, base):
         if mode in ('keep', 'update', 'replace'):
             (data / 'AC/P38L.SPC').write_bytes(b'damaged')
         (out / 'SWotL/old-marker').touch()
+        # an earlier release's two WHDLoad icons: SWotL.info is made anew, SWotL512K.info goes
+        for name in ('SWotL', 'SWotL512K'):
+            (out / f'SWotL/{name}.info').write_bytes(PACKAGE['SWotL.inf'])
     (out / 'unrelated').write_text('keep')
     (boot / 's/startup-sequence').write_text(
         'CD DH0:\nStack 16384\nDF0:C/Assign C: DF0:C\nDF0:C/Assign LIBS: DF0:Libs\n'
@@ -237,9 +241,21 @@ def check(mode, base):
         assert files[name].read_bytes() == expected, name
     assert (dest / 'ReadMe').exists() and (dest / 'ReadMe.info').exists()
     assert (dest / 'old-marker').exists() == kept
+    # SWotL.info starts the program directly (X-Wing's, Wing Commander 2's); the WHDLoad
+    # icons start it through their slaves. All are the package's game icon (a project icon,
+    # do_Type 4) with a 16 KiB stack; an earlier install's SWotL512K.info is gone.
+    def game_icon(name):
+        icon = (dest / f'{name}.info').read_bytes()
+        assert icon[:4] == b'\xe3\x10\0\1' and icon[48] == 4 and icon[74:78] == (16384).to_bytes(4, 'big'), name
+        return icon
+    direct = game_icon('SWotL')
+    assert b'data/SWotL\0' in direct and b'WHDLoad' not in direct and b'lave' not in direct.lower(), 'direct icon'
+    assert b'custom1' not in direct.lower() and b'preload' not in direct.lower(), 'direct icon tool types'
+    assert (b'TFH\0' in direct) == (mode == 'tfh'), 'direct icon TFH tooltype'
+    assert not (dest / 'SWotL512K.info').exists(), 'the old 512K icon left behind'
     for name in ('SWotL', 'SWotL512K'):     # 1 MB Chip or more; 512 KB Chip
         assert (dest / f'{name}.slave').read_bytes() == PACKAGE[f'{name}.slave'], name
-        icon = (dest / f'{name}.info').read_bytes()
+        icon = game_icon(f'{name} (WHDLoad)')
         assert b'WHDLoad\0' in icon, name
         icon = icon.lower()
         assert f'slave={name.lower()}.slave\0'.encode() in icon and b'preload\0' in icon, name

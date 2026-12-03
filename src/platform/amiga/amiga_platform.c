@@ -670,8 +670,13 @@ static void load_tfh(void)
 /* Workbench start (L84): the icon's drawer becomes the current directory
  * (a Shell's is its own) and the icon's tool types are the arguments, the
  * same keywords; KEYS= is copied, the icon is freed before the run. The
- * release image reads TFH, ANALOGJOYSTICK and OCS only. */
+ * release image reads TFH, ANALOGJOYSTICK and OCS only. The installed SWotL.info
+ * is a project icon whose default tool is data/SWotL (X-Wing 7b3ab9d, Wing
+ * Commander 2 c520443): the tool's name may hold a path relative to its lock, so
+ * the drawer is the tool file's parent, and the tool types are the project
+ * icon's when Workbench passed one, else the tool's own. */
 __attribute__((aligned(4))) static BPTR wb_old_dir = 0;
+__attribute__((aligned(4))) static BPTR wb_dir = 0;
 __attribute__((aligned(4))) static char *wb_keys = 0;
 __attribute__((aligned(4))) static ULONG wb_keys_bytes = 0;
 
@@ -679,11 +684,23 @@ static int wb_options(int *tfh)
 {
     struct WBArg *tool = amiga_wb_startup->sm_ArgList;
     wb_old_dir = CurrentDir(tool->wa_Lock);
+    BPTR file = Lock((CONST_STRPTR)tool->wa_Name, ACCESS_READ);
+    if (file) {
+        wb_dir = ParentDir(file);
+        UnLock(file);
+    }
+    if (!wb_dir) {
+        plat_log("SWOTL cannot find its drawer");
+        return 0;
+    }
     IconBase = OpenLibrary((CONST_STRPTR)"icon.library", 37);
     if (!IconBase) {
+        CurrentDir(wb_dir);
         return 1;
     }
-    struct DiskObject *icon = GetDiskObject((STRPTR)tool->wa_Name);
+    struct WBArg *named = &amiga_wb_startup->sm_ArgList[amiga_wb_startup->sm_NumArgs - 1];
+    CurrentDir(named->wa_Lock);
+    struct DiskObject *icon = GetDiskObject((STRPTR)named->wa_Name);
     int ok = 1;
     if (icon) {
         STRPTR *types = (STRPTR *)icon->do_ToolTypes;
@@ -716,6 +733,7 @@ static int wb_options(int *tfh)
     }
     CloseLibrary(IconBase);
     IconBase = 0;
+    CurrentDir(wb_dir);
     return ok;
 }
 
@@ -846,6 +864,10 @@ void amiga_guest_close(void)
     }
     if (DOSBase && amiga_wb_startup) {
         CurrentDir(wb_old_dir);
+        if (wb_dir) {
+            UnLock(wb_dir);
+            wb_dir = 0;
+        }
     }
     if (DOSBase) {
         CloseLibrary((struct Library *)DOSBase);

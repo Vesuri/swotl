@@ -1,7 +1,7 @@
 ## SWOTL — repository-level targets.
 ## The Amiga executable is the product; the build lives in amiga/.
 
-.PHONY: all help inspect hash check-ref prepare-reference reference-staging reference-emulator reference-run reference coverage reference-ega-explore sound-reference sound-fm sound-tfh map trace-summary ghidra gen gen-check lint test test-decode test-x86 test-m68k test-blocks test-sabotage test-guards gates g-sabotage g-host-all g-fsuae g-amiga g-smoke g-restore host test-host test-host-ega test-host-all test-amiga test-amiga-replay test-amiga-replay-ega test-amiga-replay-plant test-amiga-replay-ega-plant test-amiga-restore test-amiga-keyboard test-amiga-workbench amiga amiga-sync amiga-release smoke smoke-release whdload test-whdload run-whdload install-data test-install-data release release-check github-release test-release-installer size clean
+.PHONY: all help inspect hash check-ref prepare-reference reference-staging reference-emulator reference-run reference coverage reference-ega-explore sound-reference sound-fm sound-tfh map trace-summary ghidra gen gen-check lint test test-decode test-x86 test-m68k test-blocks test-sabotage test-guards gates g-sabotage g-host-all g-fsuae g-amiga g-smoke g-restore host test-host test-host-ega test-host-all test-amiga test-amiga-replay test-amiga-replay-ega test-amiga-replay-plant test-amiga-replay-ega-plant test-amiga-restore test-amiga-keyboard test-amiga-workbench amiga amiga-sync amiga-release smoke smoke-release whdload test-whdload run-whdload install-data test-install-data release release-check github-release test-release-installer test-release-workbench size clean
 
 PYTHON ?= python3
 # AmigaXDev's shared Python package (amigaxdev.dos.mz_info).
@@ -723,6 +723,21 @@ github-release: release-check
 
 test-release-installer: whdload amiga-release install-data
 	. amiga/env.sh && $(PYTHON) tools/test_release_installer.py
+
+# The installed SWotL.info started by Workbench (Wing Commander 2 c520443): the installer
+# from the current build into $(RELEASE_INSTALLED) (game data: local only; --keep replaces
+# the drawer), then the release image from its data/ on the 68030 with 8 MiB Fast until
+# m1b-logo's label (amiga/workbench.gdb.in).
+RELEASE_INSTALLED = tmp/release-workbench
+test-release-workbench: amiga-release whdload install-data
+	mkdir -p $(RELEASE_INSTALLED)
+	. amiga/env.sh && $(PYTHON) tools/test_release_installer.py fresh --keep $(RELEASE_INSTALLED)/SWotL
+	sed -e "s|@LABEL@|$$($(PYTHON) tests/host_run.py --label --milestone m1b-logo)|" \
+		amiga/workbench.gdb.in > $(RELEASE_INSTALLED)/workbench.gdb
+	. amiga/env.sh && cd amiga && FSUAE_RUN=../$(RELEASE_INSTALLED)/run AMIGA_CPU=68030 FAST_KB=8192 \
+		SWOTL_WORKBENCH_DRAWER=../$(RELEASE_INSTALLED)/SWotL SWOTL_ELF=../build/amiga-release/out/SWotL.elf \
+		nice -n 10 ./debug.sh "" ../$(RELEASE_INSTALLED)/workbench.gdb 2>&1 | tee ../$(RELEASE_INSTALLED)/gdb.log
+	grep -q '^SWOTL_WORKBENCH_OK$$' $(RELEASE_INSTALLED)/gdb.log
 
 size: amiga
 	$(PYTHON) tools/hunk_size.py amiga/out/SWotL.exe

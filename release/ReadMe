@@ -13,29 +13,31 @@
 
  Requirements:
  -------------
- This install requires WHDLoad version 17.0 or better and a PAL or NTSC
- Amiga with a 68020 or better. On AGA the game runs as the PC original's
- VGA version (256 colours, 320x200); on OCS and ECS as its EGA version
- (16 colours, 640x200). The Custom3 tooltype (1) selects the EGA version on
- AGA too. Flight is slow on a 68020; a 68030 or better is recommended.
+ The game needs a PAL or NTSC Amiga with a 68020 or better; its WHDLoad
+ icons need WHDLoad version 17.0 or better. On AGA the game runs as the PC
+ original's VGA version (256 colours, 320x200); on OCS and ECS as its EGA
+ version (16 colours, 640x200). The Custom3 tooltype (1) on the WHDLoad
+ icons, or OCS on the SWotL icon, selects the EGA version on AGA too. Flight
+ is slow on a 68020; a 68030 or better is recommended.
 
- Start the SWotL icon with 1 MB ChipMem or more: it uses 768 KB ChipMem and
- 4.75 MB OtherMem, including its Kickstart image. With 512 KB ChipMem start
- the SWotL512K icon (512 KB ChipMem, the same OtherMem): the AdLib sound
- effects do not fit, so it plays the Their Finest Hour sound effects when
- they are installed (see Installation) and no sound effects otherwise; the
- music plays either way. 8 MB Fast RAM is enough, and with it PreLoad holds
- all game files unless other programs use more than about 1 MB of it. The data cache needs the MMU: WHDLoad uses it on a
- 68040 or 68060, on a 68030 only with the WHDLoad option MMU (add the
- tooltype MMU to the icon).
+ Start the SWotL (WHDLoad) icon with 1 MB ChipMem or more: it uses 768 KB
+ ChipMem and 4.75 MB OtherMem, including its Kickstart image. With 512 KB
+ ChipMem start the SWotL512K (WHDLoad) icon (512 KB ChipMem, the same
+ OtherMem): the AdLib sound effects do not fit, so it plays the Their Finest
+ Hour sound effects when they are installed (see Installation) and no sound
+ effects otherwise; the music plays either way. 8 MB Fast RAM is enough, and
+ with it PreLoad holds all game files unless other programs use more than
+ about 1 MB of it. The data cache needs the MMU: WHDLoad uses it on a 68040
+ or 68060, on a 68030 only with the WHDLoad option MMU (add the tooltype MMU
+ to the WHDLoad icon).
 
  With 8 MB Fast RAM and PreLoad, WHDLoad (seen with 20.1) can stop at exit
  on an empty Workbench screen after the game has created a file: the sound
  effect cache sfx.cache at the first start, or a pilot, film, mission or
  campaign. The new file is then lost. Add the tooltype NoWriteCache to the
- icon to avoid this; WHDLoad then writes files at once.
+ WHDLoad icon to avoid this; WHDLoad then writes files at once.
 
- The game requires an installed A600/A1200/A4000 Kickstart 3.1 image,
+ The WHDLoad icons require an installed A600/A1200/A4000 Kickstart 3.1 image,
  also on OCS and ECS Amigas.
  The kickstart image must be located in the directory "Devs:Kickstarts" and
  must be named "kick40063.A600", "kick40068.A1200" or "kick40068.A4000".
@@ -72,9 +74,10 @@
  an installed Amiga Their Finest Hour, for example
  TheirFinestHour/data/sfx.rsc. Files from the PC versions of Their Finest
  Hour or Air Combat Classics do not work. Choose Their Finest Hour sound
- effects and select that file. The Custom1 tooltype switches between the
- sound effects later: 1 for Their Finest Hour, 0 for the original AdLib.
- The install sets it on both icons.
+ effects and select that file. The Custom1 tooltype of the WHDLoad icons
+ switches between the sound effects later: 1 for Their Finest Hour, 0 for
+ the original AdLib; on the SWotL icon the tooltype TFH selects Their Finest
+ Hour. The install sets them on all three icons.
 
  To update, select the same parent drawer and choose Keep. Use existing (the
  default) keeps the installed game files; Replace installs them again from the
@@ -83,14 +86,24 @@
  their game files are installed again from the disks.
 
 
+ Starting:
+ ---------
+ The installed SWotL drawer has three icons. SWotL starts the game directly
+ from Workbench, without WHDLoad or a Kickstart image; it was tested on an
+ emulated 68030 with 2 MB ChipMem and 8 MB Fast RAM. SWotL (WHDLoad) and
+ SWotL512K (WHDLoad) start it with WHDLoad, which takes over the machine
+ and returns to Workbench when the game quits.
+
+
  Playing:
  --------
  Keyboard and mouse work as in the PC original; keys are at their US
  keyboard positions. See the original manual for the controls. In flight the
  mouse is equally sensitive at any frame rate (as the original at about 3
  frames per second). A joystick in port 2 works as the cursor keys; its two
- buttons work as the left and right mouse buttons. Set the Custom2 tooltype
- to 1 for a proportional (analog) joystick in port 2 instead: the game
+ buttons work as the left and right mouse buttons. For a proportional
+ (analog) joystick in port 2 instead, set the Custom2 tooltype to 1 on the
+ WHDLoad icon or add the tooltype ANALOGJOYSTICK to the SWotL icon: the game
  calibrates it at start, and Alt+C recalibrates it in flight. Quit from the
  game's menus. The WHDLoad QuitKey (Help) quits immediately.
 

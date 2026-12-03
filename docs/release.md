@@ -44,7 +44,8 @@ tree with uncommitted tracked changes; `amiga-release whdload install-data`,
 `tools/originals.py --check`, `tools/package_release.py`, `tools/check_release.py`
 → `dist/SWotL-$(cat VERSION).lha`, `dist/SWotL-$(cat VERSION)-whdload.lha` and
 `dist/SWotL`), `make release-check`, `make github-release` (tagged HEAD: full archive
-and `SWotL`, notes = newest ReadMe entry), `make test-release-installer`.
+and `SWotL`, notes = newest ReadMe entry), `make test-release-installer`, `make
+test-release-workbench` (the installed `SWotL.info` from Workbench).
 
 SWOTL archives (RoF pattern): the full one (GitHub) holds `SWotL`; the whdload.de one
 leaves it out and `Install` asks for it (askfile, default the install drawer).
@@ -126,7 +127,7 @@ whdload.de archive. Sibling shape:
 ```
 
 Installed: `<Name>/{<Name>.slave, <Name>.info, ReadMe, ReadMe.info, data/{<Name>, originals…, saves}}`; `slv_CurrentDir = "data"` (Sl, Ve, Po).
-SWOTL (1.1): also `SWotL512K.slave` and `SWotL512K.info` (512 KB Chip, ecs-plan D6), from the same `SWotL.inf`; both icons get the same tool types.
+SWOTL: three icons from the same `SWotL.inf` (owner 2026-12-03; X-Wing 7b3ab9d, Wing Commander 2 c520443): `SWotL.info` starts the program directly (default tool `data/SWotL`, tool type `TFH` with TFH sound, 16 KiB stack; the program makes the tool file's drawer current and reads the project icon's tool types), `SWotL (WHDLoad).info` and `SWotL512K (WHDLoad).info` (512 KB Chip, `SWotL512K.slave`, ecs-plan D6) start the slaves with PreLoad and Custom1; an update deletes an earlier install's `SWotL512K.info`. `test_release_installer.py` checks all three; `make test-release-workbench` starts the installed `SWotL.info` from Workbench 2.04 (68030, 8 MiB Fast) to m1b-logo's label.
 Credits live in ReadMe, no separate CREDITS file (Sl).
 
 ## Icons
