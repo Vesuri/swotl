@@ -175,7 +175,10 @@ a fixed frame time, `rt_mouse_scale`; vertical counts 1:1, `rt_mickeys_y`;
 not yet taken feed the pointer sprite's lead (`rt_pointer_lead`, the guest's own motion
 rule). Port 2 (`Input.cpp`): by default a digital joystick whose directions are
 cursor-key edges (typematic as keys) and whose fire and pin-9 buttons are mouse
-buttons 1 and 2; port `201h` answers as the reference's absent one. With
+buttons 1 and 2, pin 9 driven high (POTGO OUTRY|DATRY, `Input::begin`; undriven, an
+empty port reads it pressed on a real A1200: owner 2026-12-03, Ultima Underworld and
+Wing Commander 2 the same; FS-UAE reads it released either way); port `201h` answers as
+the reference's absent one. With
 `ANALOGJOYSTICK` (`rt_joystick`) the launch's joystick argument is `Y` and port 2 is a
 proportional stick: POTGO START per field, each field's POT1DAT (X the high byte, pin 9, Y the
 low, pin 5: the HRM's names swapped the axes on a real stick, user report 0.91; unaveraged:

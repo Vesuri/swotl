@@ -29,6 +29,7 @@ static const uint16_t rawToScan[0x68] = {
     /* 60 */ 0x2a, 0x36, 0x3a, 0x1d, 0x38, E0 | 0x38, 0, 0,
 };
 #define CAPS_LOCK 0x62
+#define POTGO_PORT2_PIN9 0xc000  // OUTRY | DATRY (Hardware Manual, POTGO)
 // Cursor keys, in the order of the joystick direction bits below.
 static const uint8_t cursorRaw[4] = {0x4c, 0x4d, 0x4f, 0x4e};
 
@@ -132,8 +133,13 @@ bool Input::begin()
     uint16_t counters = *joy0datPointer;
     mouseCounterX = (uint8_t)counters;
     mouseCounterY = (uint8_t)(counters >> 8);
-    // Pot pins as inputs, so POTINP reports the right and middle buttons (L79).
-    *potgoPointer = 0;
+    // Port 1's pot pins as inputs, so POTINP reports the mouse's right and
+    // middle buttons (L79). Port 2's pin 9 driven high (OUTRY, DATRY) for a
+    // digital stick's second button: undriven, an empty port reads it pressed on
+    // a real A1200 (owner 2026-12-03: input stuck down without a stick in port 2;
+    // Ultima Underworld d48c9ed, Wing Commander 2 33e28d5; FS-UAE reads it
+    // released). The proportional stick's pins stay inputs for its pots.
+    *potgoPointer = rt_joystick ? 0 : POTGO_PORT2_PIN9;
 
     ciaaBase = (struct Library*)OpenResource((CONST_STRPTR)CIAANAME);
     if (!ciaaBase) {
@@ -151,6 +157,7 @@ void Input::end()
     if (!ciaaBase) {
         return;
     }
+    *potgoPointer = 0;          // every pot pin undriven again
     SetICR(ciaaBase, CIAICRF_SP);
     if (spEnabled) {
         AbleICR(ciaaBase, CIAICRF_SETCLR | CIAICRF_SP);
@@ -159,7 +166,8 @@ void Input::end()
 }
 
 // Port 2's buttons 1 and 2. A digital joystick: fire on CIA-A PRA bit 7, the
-// second button on pin 9 (POTINP bit 14). A proportional one (rt_joystick)
+// second button on pin 9 (POTINP bit 14, the pin driven high: Input::begin).
+// A proportional one (rt_joystick)
 // has its pots on pins 5 and 9 and its buttons on pins 3 and 4, JOY1DAT bits
 // 9 and 1 (Hardware Manual table 8-1).
 static uint8_t joystickButtons(uint16_t pins)

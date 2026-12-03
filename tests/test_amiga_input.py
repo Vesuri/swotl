@@ -170,8 +170,8 @@ static unsigned buttons() {
     return plat_mouse(&x, &y);
 }
 // Digital joystick: JOY1DAT (L78: up b8^b9, left b9, down b0^b1, right b1)
-// presses the cursor keys; fire (PRA bit 7) and pin 9 (POTINP bit 14) are
-// mouse buttons 1 and 2.
+// presses the cursor keys; fire (PRA bit 7) and pin 9 (POTINP bit 14, driven
+// high from begin: an empty port reads released) are mouse buttons 1 and 2.
 static void digital() {
     pra = 0xff; pot = 0xffff;      // mouse buttons released
     stick(0x0100, {0x148}); stick(0, {0x1c8});
@@ -231,7 +231,7 @@ static void analog() {
 int main() {
     joy = 0xfafa;
     assert(Input::begin());
-    assert(enabled == 0x04 && icr == 0 && potgo == 0);
+    assert(enabled == 0x04 && icr == 0 && potgo == 0xc000);   // port 2's pin 9 driven high
     // Amiga serial wire bytes: inverted rotate-left raw code, including up.
     // Return (44/C4), left arrow (4F/CF), shift (60/E0).
     edge(0x77, 0x1c, 9); edge(0x76, 0x9c, 0x89);
@@ -259,7 +259,12 @@ int main() {
     analog();
     icr = 0x08;
     Input::end();
-    assert(enabled == 0x0c && icr == 0 && depth == 0);
+    assert(enabled == 0x0c && icr == 0 && depth == 0 && potgo == 0);
+    // The proportional stick: every pot pin an input from begin (its pots count).
+    rt_joystick = 1; potgo = 65535;
+    assert(Input::begin() && potgo == 0);
+    Input::end();
+    rt_joystick = 0;
     puts("Amiga input register paths: ok");
 }
 '''
@@ -314,6 +319,9 @@ if __name__ == '__main__':
                          ('16 + (counts & 0xff)', '(counts & 0xff)'),
                          ('16 + (counts >> 8)', '16 + (counts >> 8 & 0x7f)'),
                          ('    *potgoPointer = 1;\n', ''),
+                         ('rt_joystick ? 0 : POTGO_PORT2_PIN9', '0'),
+                         ('rt_joystick ? 0 : POTGO_PORT2_PIN9', 'POTGO_PORT2_PIN9'),
+                         ('    *potgoPointer = 0;          // every', '    // every'),
                          ('        digitalJoystick();\n', ''),
                          ('    SetICR(ciaaBase, CIAICRF_SP);\n    uint8_t code', '    uint8_t code'),
                          ('    AbleICR(ciaaBase, CIAICRF_SP);\n', ''),
