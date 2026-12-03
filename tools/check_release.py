@@ -115,7 +115,8 @@ def check_archive(archive, expected, blocks):
 
 def release_notes(readme):
     """The ReadMe's newest History entry as Markdown bullets."""
-    entry = readme[readme.index('\n version ') + 1:].split('\n\n', 1)[0].splitlines()[1:]
+    # The History heading, not a wrapped line that starts with the word (" version (16 colours").
+    entry = readme[re.search(r'^ version \d', readme, re.M).start():].split('\n\n', 1)[0].splitlines()[1:]
     notes = []
     for line in entry:
         if line.startswith(' - '):
