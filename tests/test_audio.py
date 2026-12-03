@@ -287,7 +287,7 @@ def run(plant=None):
               'Audio: sample merge, silent attack restart, restart window, Chip release, OPL snapshot, prerendered effects and their cache: ok')
 
 
-PLANTS = {'silent-attack': ('if (muted || !v.loop)', 'if (muted || !v.loop || !v.volume)'),
+PLANTS = {'silent-attack': ('if (!v.loop)', 'if (!v.loop || !v.volume)'),
           'restart-period': ('(2u * outgoing + 226) / 227 + 2', 'outgoing / 227 + 4'),
           'restart-wait': ('    waitLines(lines < RESTART_LINES_MAX', '    if (0) waitLines(lines < RESTART_LINES_MAX'),
           'live-opl': ('fm_field(opl, keyon, mask, v)', 'fm_field(rt_opl, rt_opl_keyon, mask, v)'),

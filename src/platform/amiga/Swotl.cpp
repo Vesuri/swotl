@@ -126,7 +126,7 @@ uint8_t amiga_ntsc = 0;
 __attribute__((aligned(4))) Swotl* Swotl::application = 0;
 __attribute__((aligned(4))) Swotl* Swotl::active = 0;
 
-__attribute__((aligned(4))) static struct Interrupt vbiInterrupt, fieldInterrupt, ioKeyboardInterrupt;
+__attribute__((aligned(4))) static struct Interrupt vbiInterrupt, fieldInterrupt, ioKeyboardInterrupt, ioAudioInterrupt;
 
 // Owns the level-3 VERTB vector, so it acknowledges INTREQ itself (L11).
 static uint32_t vbiHandler()
@@ -151,11 +151,23 @@ static uint32_t fieldHandler()
     return 0;
 }
 
-// The keyboard in I/O windows, where Exec owns the VERTB vector: a server on its
-// chain (Z set: the rest of the chain runs).
+// The sound's field work in I/O windows, at the field task's level: a software
+// interrupt Exec dispatches, caused by the window's vertical blank server.
+static uint32_t ioAudioHandler()
+{
+    Audio::service();
+    return 0;
+}
+
+// The keyboard and the sound in I/O windows, where Exec owns the VERTB vector: a
+// server on its chain (Z set: the rest of the chain runs). Paula keeps playing
+// what the field task gives it, as outside a window: a window without it would
+// repeat each latched loop (a note's attack, an effect) until it ends.
 static uint32_t ioKeyboardServer()
 {
     Input::keyboard();
+    Audio::verticalBlank();
+    Cause(&ioAudioInterrupt);
     return 0;
 }
 
@@ -513,7 +525,6 @@ void Swotl::beginIO()
     if (!vectorTaken || ioDepth++) {
         return;
     }
-    Audio::mute(true);
     Disable();
     AmigaHardware::setInterrupts(INTF_ALL, false);
     restoreVectors();
@@ -526,6 +537,11 @@ void Swotl::beginIO()
     ioKeyboardInterrupt.is_Node.ln_Name = (char*)"SWOTL keyboard";
     ioKeyboardInterrupt.is_Data = 0;
     ioKeyboardInterrupt.is_Code = (void (*)())ioKeyboardServer;
+    ioAudioInterrupt.is_Node.ln_Type = NT_INTERRUPT;
+    ioAudioInterrupt.is_Node.ln_Pri = 0;
+    ioAudioInterrupt.is_Node.ln_Name = (char*)"SWOTL sound";
+    ioAudioInterrupt.is_Data = 0;
+    ioAudioInterrupt.is_Code = (void (*)())ioAudioHandler;
     AddIntServer(INTB_VERTB, &ioKeyboardInterrupt);
     Enable();
     Permit();
@@ -539,6 +555,13 @@ void Swotl::endIO()
     Forbid();
     RemIntServer(INTB_VERTB, &ioKeyboardInterrupt);
     Disable();
+    // A sound interrupt still in Exec's queue (caused, not yet dispatched) leaves
+    // it: our SOFTINT vector would never dispatch it, and the next window's Cause
+    // would queue the node twice. The field task does that field's work.
+    if (ioAudioInterrupt.is_Node.ln_Type == NT_SOFTINT) {
+        Remove(&ioAudioInterrupt.is_Node);
+        ioAudioInterrupt.is_Node.ln_Type = NT_INTERRUPT;
+    }
     AmigaHardware::setInterrupts(INTF_ALL, false);
     takeVectors();
     uint32_t fields = GfxBase->VBCounter - ioFrames;
@@ -548,7 +571,6 @@ void Swotl::endIO()
     AmigaHardware::setDMAChannels(DMAF_DISK | DMAF_BLITTER, false);
     AmigaHardware::setInterrupts(TAKEOVER_INTERRUPTS, true);
     Enable();
-    Audio::mute(false);
 }
 
 // A complete palette is built only in the withdrawn back list. Palette-only

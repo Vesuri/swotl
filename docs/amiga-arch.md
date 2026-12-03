@@ -58,8 +58,22 @@ DanceDiverse3 set (`Palette24Bit`, `setPalette24Bit`) is kept for it.
    task presents (D9). Disk access only
    inside I/O windows (L7). SWOTL: every DOS call of `amiga_platform.c` is one window
    (`Swotl::beginIO`/`endIO`): Exec's VERTB and SOFTINT vectors, saved INTENA and DISK|BLITTER DMA
-   back, `Permit`; the copper display stays, a VERTB server reads the keyboard; fields the
-   OS serves are added from `GfxBase->VBCounter`.
+   back, `Permit`; the copper display stays, a VERTB server reads the keyboard and runs
+   `Audio::verticalBlank`, then causes a software interrupt for `Audio::service` (sound
+   plays on through a window, no mute; `endIO` unqueues one not yet dispatched); fields the
+   OS serves are added from `GfxBase->VBCounter`. Reads and seeks go through a 32 KiB
+   read-ahead per handle (`file_buffer.c`, from X-Wing): the guest reads 512 bytes at a time
+   and `dos.c` passes larger reads on in 4 KiB (MEASURED to m3-demo-flight, host model:
+   650 of 878 reads are 512 bytes; replayed through the read-ahead, 892 read and seek
+   windows become 90, 135 without the end-of-file mark, 146 at 8 KiB; method in the commit
+   message). A read or seek inside the buffered span has no window, nor a read at the end
+   a short raw Read marked; seeks outside the span, writes, creations, deletions and
+   truncations drop the buffers, so DOS's results stay those of the unbuffered calls.
+   Buffers come from the top of memory (`MEMF_REVERSE`) and `plat_sfx_captured` frees them
+   before the effects' large allocations: with EGA under WHDLoad (Fast low water 9,160
+   bytes), bottom-up buffers fragmented Fast and the effect cache's 465,226-byte image
+   found no block (`test-whdload`, Custom3). Checks: `make t-file-buffer`, 18 plants in
+   `t-sab-file-buffer`.
 7. **Return** in SL/VT's order (L4), then pending saves, frees, `releaseBlitterQueue`
    (L50), the previous current directory and library closes; after the finalizers `_start` replies
    the WBStartup message under `Forbid` (L84). A readable-state restore check runs in

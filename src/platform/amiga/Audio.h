@@ -21,12 +21,11 @@ public:
     static void takeOver();
     static void handBack();
 
-    // The field task after a vertical blank (plat_service): the next commands.
+    // The field task after a vertical blank (plat_service; in I/O windows a
+    // software interrupt, Swotl.cpp): the next commands.
     static void service();
-    // Vertical blank: the commands on Paula.
+    // Vertical blank (in I/O windows Exec's VERTB chain): the commands on Paula.
     static void verticalBlank();
-    // Volume 0 while the OS runs (I/O windows).
-    static void mute(bool on);
 };
 
 #endif

@@ -79,7 +79,8 @@ Music stays enabled through the FM re-hoster in both effect modes.
   the loop's end, a key-on restarts its channel (DMA off for two outgoing
   periods, Paula's idle point, ≤ 16 lines, a VHPOSR wait the link audits;
   Revs, Rescue on Fractalus);
-  volume 0 in I/O windows. Voices 0, 3 left, 1, 2 right. Alt-S, Alt-E and
+  in I/O windows the same work from Exec's VERTB chain and a software
+  interrupt (amiga-arch run step 6), no mute. Voices 0, 3 left, 1, 2 right. Alt-S, Alt-E and
   pause are SPAZ's own key-offs. Cost before R34 (68020 A1200 model, demo
   flight, 100 fields, one capture per build): about 5.0% with short loops and
   8.5% with the longer loops (+48 KB Chip). This samples audio cost, not a

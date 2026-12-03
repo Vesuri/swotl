@@ -18,6 +18,7 @@
 #include "platform.h"
 #include "amiga_platform.h"
 #include "FileDate.h"
+#include "file_buffer.h"
 #ifdef SWOTL_REPLAY
 #include "replay_clocks.h"
 #endif
@@ -33,6 +34,45 @@ __attribute__((aligned(4))) static BPTR files[MAX_FILES];
 __attribute__((aligned(4))) static char file_paths[MAX_FILES][PATH_BYTES];
 __attribute__((aligned(4))) static uint8_t file_stamped[MAX_FILES], file_modified[MAX_FILES];
 __attribute__((aligned(4))) static struct DateStamp file_stamps[MAX_FILES];
+__attribute__((aligned(4))) static struct file_buffer file_buffers[MAX_FILES];  /* read-ahead (file_buffer.h) */
+
+int32_t file_buffer_raw_read(int32_t f, void *dst, uint32_t n)
+{
+    return Read((BPTR)f, dst, (LONG)n);
+}
+
+int32_t file_buffer_raw_seek(int32_t f, int32_t offset, int32_t whence)
+{
+    static const LONG mode[3] = {OFFSET_BEGINNING, OFFSET_CURRENT, OFFSET_END};
+    if (whence < 0 || whence > 2 || Seek((BPTR)f, offset, mode[whence]) < 0) {
+        return -1;
+    }
+    return Seek((BPTR)f, 0, OFFSET_CURRENT);    /* Seek returns the old position */
+}
+
+/* From the top of memory (Kickstart 3.0 and later; ignored before): a buffer
+ * taken first-fit low in Fast, freed after a DOS handle opened above it, split
+ * the large block the effect cache's image needs (EGA under WHDLoad). */
+uint8_t *file_buffer_raw_alloc(void)
+{
+    return (uint8_t *)AllocMem(FILE_BUFFER_BYTES, MEMF_ANY | MEMF_REVERSE);
+}
+
+void file_buffer_raw_free(uint8_t *data)
+{
+    FreeMem(data, FILE_BUFFER_BYTES);
+}
+
+/* In a window: a file's contents may change (a write, a creation, a deletion, a
+ * truncation), so no handle keeps bytes read before it. */
+static void drop_buffers(void)
+{
+    for (int32_t k = 0; k < MAX_FILES; ++k) {
+        if (files[k] && file_buffer_drop(&file_buffers[k], (int32_t)files[k]) < 0) {
+            rt_stop("cannot seek a buffered file", k, file_buffers[k].pos);
+        }
+    }
+}
 
 int32_t amiga_guest_call(void *stack_top);
 static void key_script_step(void);
@@ -87,6 +127,7 @@ static int32_t open_as(const char *path, LONG mode)
                 return -1;
             }
             files[k] = f;
+            file_buffer_open(&file_buffers[k]);
             file_stamped[k] = 0;
             file_modified[k] = mode == MODE_NEWFILE;
             return k;
@@ -128,6 +169,7 @@ int32_t plat_open(const char *path, int32_t mode)
 int32_t plat_create(const char *path)
 {
     amiga_io_begin();
+    drop_buffers();
     int32_t handle = open_as(path, MODE_NEWFILE);
     amiga_io_end();
     return handle;
@@ -136,9 +178,12 @@ int32_t plat_create(const char *path)
 int32_t plat_write(int32_t handle, const void *buffer, uint32_t length)
 {
     amiga_io_begin();
+    drop_buffers();
     int32_t n = length ? Write(files[handle], (APTR)buffer, (LONG)length) : truncate_at(handle);
     if (n >= 0) file_modified[handle] = 1;
+    int moved = !files[handle] || file_buffer_moved(&file_buffers[handle], (int32_t)files[handle]) >= 0;
     amiga_io_end();
+    if (!moved) rt_stop("cannot read a written file's position", handle, 0);
     if (!files[handle]) rt_stop("cannot reopen a truncated file", handle, 0);
     return n;
 }
@@ -146,27 +191,35 @@ int32_t plat_write(int32_t handle, const void *buffer, uint32_t length)
 int32_t plat_delete(const char *path)
 {
     amiga_io_begin();
+    drop_buffers();
     int32_t result = DeleteFile((CONST_STRPTR)path) ? 0 : -1;
     amiga_io_end();
     return result;
 }
 
+/* Through the handle's read-ahead: an I/O window only when it must read. */
 int32_t plat_read(int32_t handle, void *buffer, uint32_t length)
 {
+    struct file_buffer *b = &file_buffers[handle];
+    uint32_t got = file_buffer_take(b, buffer, length);
+    if (got == length || file_buffer_ended(b)) {
+        return (int32_t)got;
+    }
     amiga_io_begin();
-    int32_t n = Read(files[handle], buffer, (LONG)length);
+    int32_t n = file_buffer_fill(b, (int32_t)files[handle], (uint8_t *)buffer, got, length);
     amiga_io_end();
     return n;
 }
 
 int32_t plat_seek(int32_t handle, int32_t offset, int32_t whence)
 {
-    static const LONG mode[3] = {OFFSET_BEGINNING, OFFSET_CURRENT, OFFSET_END};
-    int32_t position = -1;
-    amiga_io_begin();
-    if (whence >= 0 && whence <= 2 && Seek(files[handle], offset, mode[whence]) >= 0) {
-        position = Seek(files[handle], 0, OFFSET_CURRENT);  /* Seek returns the old position */
+    struct file_buffer *b = &file_buffers[handle];
+    int32_t position = file_buffer_seek_held(b, offset, whence);
+    if (position >= 0) {
+        return position;
     }
+    amiga_io_begin();
+    position = file_buffer_seek(b, (int32_t)files[handle], offset, whence);
     amiga_io_end();
     return position;
 }
@@ -201,6 +254,7 @@ void plat_close(int32_t handle)
         plat_file_stamp(handle, REPLAY_FILE_TIME, REPLAY_FILE_DATE);
 #endif
     amiga_io_begin();
+    file_buffer_close(&file_buffers[handle]);
     /* After Close, so its filesystem stamp cannot overwrite the DOS timestamp.
      * By the opened path: NameFromFH needs ACTION_PARENT_FH, which kickfs
      * lacks; the current directory changes only around the run. kickfs
@@ -342,6 +396,16 @@ int plat_sfx_wanted(uint8_t id)
 void plat_sfx_captured(void)
 {
     amiga_sfx_capture_fields = amiga_frames - amiga_sfx_capture_fields;
+    /* No read-ahead memory held through the effects' large allocations: with EGA
+     * under WHDLoad, the buffer of the file open at SPAZ's init (32 KiB of the
+     * block the cache's image needs). The next fill allocates again. */
+    amiga_io_begin();
+    for (int32_t k = 0; k < MAX_FILES; ++k) {
+        if (files[k] && file_buffer_release(&file_buffers[k], (int32_t)files[k]) < 0) {
+            rt_stop("cannot seek a buffered file", k, file_buffers[k].pos);
+        }
+    }
+    amiga_io_end();
     amiga_audio_effects();
 }
 
