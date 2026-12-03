@@ -110,6 +110,15 @@
 
  History:
  --------
+ version 1.4 (03.12.2026):
+ - sound no longer stutters while the game loads: it keeps playing during
+   disk access, and files are read ahead in larger pieces, so the game
+   goes to the disk about a tenth as often
+ - an empty port 2 no longer holds the right mouse button down
+ - three icons: SWotL starts the game directly from Workbench, SWotL
+   (WHDLoad) and SWotL512K (WHDLoad) start it with WHDLoad; an update
+   install removes the old SWotL512K icon
+
  version 1.3 (01.12.2026):
  - faster screen updates on AGA: each picture is converted to the
    Amiga display straight from the game's screen memory, without first
