@@ -71,9 +71,9 @@ speed work: [speed-plan.md](speed-plan.md).
 ## Amiga platform
 
 45. OCS/ECS version (user 2026-11-03): E1–E9 done ([ecs-plan.md](ecs-plan.md)); release
-    1.1 (07.11.2026, `8c257c4`), 1.2 (11.11.2026, `bcddc95`) and 1.3 (01.12.2026, `dbbd122`)
-    tagged and on GitHub ([release.md](release.md)); whdload.de (`SWotL-1.3-whdload.lha`)
-    awaits the user.
+    1.1 (07.11.2026, `8c257c4`), 1.2 (11.11.2026, `bcddc95`), 1.3 (01.12.2026, `dbbd122`)
+    and 1.4 (03.12.2026, `5e04a16`) tagged and on GitHub ([release.md](release.md));
+    whdload.de (`SWotL-1.4-whdload.lha`) awaits the user.
 47. Host alert under WHDLoad (`make test-whdload`, 1.2 build, 2026-11-11): one `a3000` run
     (68030, ECS, first start) showed exec alert `0100000F` (memory freed twice), task
     `00212D00` (host Initial CLI), flickering with the WHDLoad splash during OS switches; the run

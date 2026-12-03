@@ -111,6 +111,19 @@ whdload.de archive. Sibling shape:
   removing `build/amiga-release`, `build/whdload`, `build/install-data` and the 1.3 files of
   `dist/`: both archives and the exe byte-identical (SWOTL's `release-check` only reruns the
   checker).
+- SWOTL 1.4 (03.12.2026, built from `5e04a16`): `SWotL-1.4.lha` 583,141 bytes, SHA-256
+  `845949bc4e377a50537b60e77b09ee99fd2a4452e43b20311f56ce834d1d172a`; `SWotL-1.4-whdload.lha`
+  39,210 bytes, `4fa353b8ea723a159e61e8d506b07e953fef922f9f9f745e3cb3f7118d3b35ec`; exe
+  `40cf6f5df1f8efb5ecfc9e74a2f010741da163592699cf44e89c70e17292917a` (1,459,708 bytes); slaves
+  `SWotL.slave` `d3fd8a0c7ee9f3241b541fd48f3a341201e5b8ad52a0e8272eb4316863274a6c`,
+  `SWotL512K.slave` `2ad1af43eff4dfb1fb8079d4c6115957b454bb049e5435ff74c9d4d2e0c7f787`; helper
+  `24bff59cc4982cf27151405d17e196524ada9ff5aa8024f8258a38a2deb5c442`. Code since 1.3: sound
+  through disk I/O and the read-ahead (`637e15d`), port 2's pin 9 (`bde5533`), the rename
+  (`504613d`) and the three icons (`0693364`), each with its gates there. Audits: `make
+  release`, `smoke-release`, `test-install-data`, `test-amiga-workbench`,
+  `test-release-installer`, `test-release-workbench`, `test-whdload` (21 runs, no alert); a
+  second `make release` from clean `build/amiga-release`, `build/whdload`,
+  `build/install-data` and `dist/`: both archives and the exe byte-identical.
 
 ## Package layout (converged)
 
