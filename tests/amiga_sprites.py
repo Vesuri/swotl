@@ -54,7 +54,7 @@ def visible(words: bytes) -> bool:
 
 
 def compose_ega(shown: bytes, words: bytes, stolen: int) -> tuple[bytes, list[str]]:
-    """EGA (Swotl.cpp, ecs-plan E5): the shown hires colours (640 x 200) with
+    """EGA (SWotL.cpp, ecs-plan E5): the shown hires colours (640 x 200) with
     the sprites over them. A sprite pixel is a lowres pixel, one logical pixel:
     hires pixels 2x and 2x + 1. Sprite 4's colour 1 (register 25) shows the
     stolen colour's low nibble, sprite 6's colour 2 (register 30) colour 0Eh

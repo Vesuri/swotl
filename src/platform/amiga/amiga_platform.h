@@ -25,7 +25,7 @@ extern uint8_t amiga_ocs_switch;
 long amiga_guest_run(void);
 void amiga_guest_close(void);
 
-/* An I/O window around DOS calls (Swotl.cpp); nests, no-op outside the
+/* An I/O window around DOS calls (SWotL.cpp); nests, no-op outside the
  * takeover. */
 void amiga_io_begin(void);
 void amiga_io_end(void);
@@ -41,11 +41,11 @@ void amiga_mouse_script_buttons(uint32_t buttons);
 void amiga_audio_service(void);
 
 /* 1 for an NTSC display (60 Hz fields, NTSC clocks), from graphics'
- * DisplayFlags at Swotl's open: the mode LoadView(NULL) gives at the
+ * DisplayFlags at SWotL's open: the mode LoadView(NULL) gives at the
  * takeover, whatever the Workbench screen's. Display, CIA timer, FM, TFH
  * and key repeat follow it. */
 extern uint8_t amiga_ntsc;
-/* Beam line of the display's first row (Swotl.cpp window, Pointer.cpp
+/* Beam line of the display's first row (SWotL.cpp window, Pointer.cpp
  * sprites): PAL $38; NTSC $2C, the standard 200-line window $2C-$F4. */
 #define AMIGA_TOP_LINE (amiga_ntsc ? 0x2c : 0x38)
 

@@ -1542,7 +1542,7 @@ def compare_shown(capture: Path, bytes_per_row: int, snap: Path) -> list[str]:
 
 
 def compare_shown_ega(capture: Path, bytes_per_row: int, snap: Path) -> list[str]:
-    """The OCS/ECS screen (Swotl.cpp, ecs-plan E5): 4 hires bitplanes of 80
+    """The OCS/ECS screen (SWotL.cpp, ecs-plan E5): 4 hires bitplanes of 80
     bytes per row against page 0 (vram.bin), the pointer sprites composed
     (tests/amiga_sprites.py); colours = LoadRGB32 layout, count 32, each gun
     the 12-bit nibble repeated: registers 0-15 the reference's attribute
@@ -1639,7 +1639,7 @@ def compare_video(png: Path, snap: Path) -> list[str]:
 
 
 def compare_video_ega(png: Path, snap: Path) -> list[str]:
-    """OCS/ECS (Swotl.cpp, ecs-plan E5): every hires pixel of the real video
+    """OCS/ECS (SWotL.cpp, ecs-plan E5): every hires pixel of the real video
     (one screenshot pixel wide, two high, from VIDEO_ORIGIN) against page 0's
     colour through the attribute palette and DAC, each 6-bit gun's top 4 bits
     as the 12-bit display shows them (n << 4 | n), exactly."""

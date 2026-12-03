@@ -176,7 +176,7 @@ def main():
     p.add_argument('--ocs', action='store_true', help='set Custom3 (OCS/ECS display on AGA)')
     p.add_argument('--no-sfx', action='store_true', help='no sfx.rsc in the drawer')
     p.add_argument('--slave', type=Path, help='slave override (default: build/whdload/ per mode)')
-    p.add_argument('--exe', type=Path, default=ROOT / 'amiga/out/Swotl-release.exe',
+    p.add_argument('--exe', type=Path, default=ROOT / 'amiga/out/SWotL-release.exe',
                    help='stripped (make amiga-release): LoadSeg reads symbol hunks in small pieces')
     p.add_argument('--data', type=Path, default=ROOT / 'ref')
     p.add_argument('--installed', type=Path, help='installed SWotL drawer, used unchanged')

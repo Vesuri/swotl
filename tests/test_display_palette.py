@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / 'src/platform/amiga/Swotl.cpp'
+SOURCE = ROOT / 'src/platform/amiga/SWotL.cpp'
 
 
 def body(source, start):
@@ -59,7 +59,7 @@ struct Pointer {
 };
 '''
 DECL = r'''
-struct Swotl {
+struct SWotL {
     DisplayState* display;
     uint32_t buildPalette(uint16_t);
     uint16_t beginDisplayUpdate();
@@ -74,7 +74,7 @@ int main() {
     DisplayState d{};
     CopperList lists[2];
     d.list[0] = &lists[0]; d.list[1] = &lists[1];
-    Swotl app{&d};
+    SWotL app{&d};
     app.buildPalette(0); app.buildPalette(1); // production constructor order
     uint8_t want[768] = {};
     std::mt19937 rng(17);
@@ -130,8 +130,8 @@ int main() {
 
 def run(source, good):
     state = body(source, 'struct DisplayState {') + ';'
-    names = ['uint32_t Swotl::buildPalette(', 'uint16_t Swotl::beginDisplayUpdate(',
-             'void Swotl::setPalette(', 'void Swotl::finishDisplayUpdate(']
+    names = ['uint32_t SWotL::buildPalette(', 'uint16_t SWotL::beginDisplayUpdate(',
+             'void SWotL::setPalette(', 'void SWotL::finishDisplayUpdate(']
     # Production's own constants, Long and the c2p staging buffer (F10).
     lines = [l for l in source.splitlines()
              if re.match(r'#define (EGA_\w+|STAGING_BYTES) ', l) or re.match(r'typedef .* Long;', l)
@@ -159,7 +159,7 @@ if __name__ == '__main__':
         assert old in source
         run(source.replace(old, 'static unsigned calls = 0; if (++calls > 2) return 0;\n    ' + old), False)
 
-        at = source.index('void Swotl::setPalette(')  # the VGA method, not setPaletteEGA
+        at = source.index('void SWotL::setPalette(')  # the VGA method, not setPaletteEGA
         for old in ('display->paletteValid[0] = false;',
                     'display->paletteValid[1] = false;'):
             assert old in source[at:]

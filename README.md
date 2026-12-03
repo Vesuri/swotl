@@ -68,7 +68,7 @@ LH5-capable LHa encoder. The environment comes from AmigaXDev's `make setup`
 ```sh
 . amiga/env.sh
 make release          # dist/SWotL-1.1.lha, -whdload.lha (no executable), dist/SWotL; clean tree
-make amiga            # standalone executable: amiga/out/Swotl.exe
+make amiga            # standalone executable: amiga/out/SWotL.exe
 ```
 
 Without WHDLoad, the installed game runs from a Shell in its `data` drawer as

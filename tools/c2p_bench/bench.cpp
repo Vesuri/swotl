@@ -1,5 +1,5 @@
 // C2P bench outside the game (tools/c2p_bench/README.md): the game's display
-// (8 planes, 320x200, AGA wide fetch; Swotl.cpp) and its present path replayed
+// (8 planes, 320x200, AGA wide fetch; SWotL.cpp) and its present path replayed
 // on captured presents (p00..pNN: the reversed guest view and the rectangle
 // list at plat_present), per variant: the dirty rows of both bitmaps
 // (DisplayQueue.h), the conversion, and a hash of the back bitmap after each
@@ -130,7 +130,7 @@ static void copy_view(uint16_t k)
 
 typedef void (*Convert)(uint16_t back, uint16_t k);
 
-// Swotl::finishDisplayUpdate (VGA): runs of rows with equal columns; a narrow
+// SWotL::finishDisplayUpdate (VGA): runs of rows with equal columns; a narrow
 // run gathered into staging for one call (F10).
 static void convert_game(uint16_t back, uint16_t)
 {
@@ -300,7 +300,7 @@ int main(int, char**)
     }
     uint32_t* cop = (uint32_t*)AllocMem(sizeof copper[0], MEMF_CHIP | MEMF_CLEAR);
     if (!cop || !n) return fail(3);
-    // Swotl.cpp's VGA display: the framework playfield, FMODE 3 from $38.
+    // SWotL.cpp's VGA display: the framework playfield, FMODE 3 from $38.
     AmigaHardware::hasAGAChipSet = true;
     Bitmap shown(screen[0], W, H, PLANES, false);
     list = new CopperList(cop, 400);

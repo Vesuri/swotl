@@ -15,7 +15,7 @@ __attribute__((constructor)) static void initSysBase()
     __asm__ volatile("move.l 4.w,%0" : "=r"(SysBase));
 }
 
-// Used by the proto/graphics.h inline calls; opened by Swotl's ctor.
+// Used by the proto/graphics.h inline calls; opened by SWotL's ctor.
 __attribute__((aligned(4))) struct GfxBase* GfxBase = 0;
 
 void* operator new(unsigned long n)

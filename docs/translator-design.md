@@ -309,7 +309,7 @@ caller's DS where the I2 analysis cannot see it; host runs check, I3) and `irq-s
   (host pixels), 1 on the production Amiga, as a real PC mouse's equal counts
   per inch (user 2026-10-29). Mode set marks the whole
   frame; DAC block sets go to `plat_palette` at once. No frame is read to
-  find changes. Amiga (machine taken over, `Swotl.cpp`): an 8-plane copper
+  find changes. Amiga (machine taken over, `SWotL.cpp`): an 8-plane copper
   display (framework `CopperList`/`Bitmap`), a copy-free derivative of
   Kalms' `c2p1x1_8_c5_030_2` straight from guest memory (one call per
   full-width band, per row otherwise) into the inactive bitmap. Both bitmaps retain dirty rows since their own last

@@ -9,7 +9,7 @@ The drawer persists in tmp/whdload-run/<setup>[-tfh][-ocs][-analog][-installed]
 (boot/ and game/), so a second start reads the sfx.cache and pilot files the first
 one wrote; --fresh starts it again from nothing. Each start copies in the current
 WHDLoad, slave (build/whdload/SWotL.slave, or --slave) and executable
-(amiga/out/Swotl-release.exe, or --exe); ref/ files are copied only where missing.
+(amiga/out/SWotL-release.exe, or --exe); ref/ files are copied only where missing.
 --installed DIR copies an installed SWotL drawer once and runs its own slave and
 SWotL. The game ends from its menu or by the slave's quit key (Help); FS-UAE stays
 open until its window is closed. NOWRITECACHE is passed as the ReadMe asks of
@@ -48,7 +48,7 @@ def main():
     p.add_argument('--ocs', action='store_true', help='Custom3: OCS/ECS display on AGA')
     p.add_argument('--no-sfx', action='store_true', help='no TFH sfx.rsc in the drawer')
     p.add_argument('--slave', type=Path, default=ROOT / 'build/whdload/SWotL.slave')
-    p.add_argument('--exe', type=Path, default=ROOT / 'amiga/out/Swotl-release.exe')
+    p.add_argument('--exe', type=Path, default=ROOT / 'amiga/out/SWotL-release.exe')
     p.add_argument('--data', type=Path, default=ROOT / 'ref')
     p.add_argument('--installed', type=Path, help='installed SWotL drawer (copied once)')
     p.add_argument('--rom', type=Path, help='Kickstart (default: A1200 3.1 on AGA, A600 3.1 otherwise)')

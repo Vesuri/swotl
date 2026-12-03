@@ -36,7 +36,7 @@ fixture() {
     printf 'break *rt_unsupported\ncommands\n  silent\n  printf "SWOTL_WB_UNSUPPORTED %%s ax=%%04x\\n", *(char **)($sp + 4), rt_r.ax\n  detach\n  quit 1\nend\n'
     printf 'break *amiga_script_mark\ncommands\n  silent\n  printf "SWOTL_WB_TIMEOUT fields=%%u\\n", amiga_frames\n  detach\n  quit 1\nend\n'
     if [ "$4" = 1 ]; then
-      echo 'break Swotl::handBack'
+      echo 'break SWotL::handBack'
       echo 'continue'
       echo 'finish'
       echo 'printf "SWOTL_WB_RESTORE status=%u fields=%u music_skip=%u\n", amiga_restore_status, amiga_frames, rt_music_skip'
@@ -145,7 +145,7 @@ fault bad 118
 SWOTL_ARGS=foo check bad
 stop stop
 SWOTL_ARGS='KEYS=300:stop' check stop
-release=(SWOTL_RELEASE=1 SWOTL_ELF="$PWD/build/amiga-release/out/Swotl.elf" SWOTL_EXE="$PWD/amiga/out/Swotl-release.exe")
+release=(SWOTL_RELEASE=1 SWOTL_ELF="$PWD/build/amiga-release/out/SWotL.elf" SWOTL_EXE="$PWD/amiga/out/SWotL-release.exe")
 options release '$tfh == 1 && rt_joystick == 1 && key_script == 0'
 env "${release[@]}" SWOTL_ARGS='tfh analogjoystick' bash -c "$(declare -f check); run='$run'; check release"
 for arg in 'KEYS=1:shot' MUSIC BENCH; do

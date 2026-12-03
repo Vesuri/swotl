@@ -26,7 +26,7 @@ slave: [whdload.md](whdload.md).
 | Translated game | generated 68020 code | calls the runtime through explicit register contracts ([translator-design.md](translator-design.md)) |
 
 Not used: the framework's `Production`/`Part`/`Script` timeline and module player
-(RV, VT `framework/UPSTREAM.md`). `Swotl` follows `ProductionRunner`'s takeover through
+(RV, VT `framework/UPSTREAM.md`). `SWotL` follows `ProductionRunner`'s takeover through
 `AmigaHardware` but owns Exec's VERTB vector, not the level-3 autovector (L10, L13). The
 template (dA JoRMaS `Template/C++`) has no AGA 256-colour palette; the vendored
 DanceDiverse3 set (`Palette24Bit`, `setPalette24Bit`) is kept for it.
@@ -57,7 +57,7 @@ DanceDiverse3 set (`Palette24Bit`, `setPalette24Bit`) is kept for it.
    tick runs in the CIA-B interrupt, keys reach the guest at its services (D8); the field
    task presents (D9). Disk access only
    inside I/O windows (L7). SWOTL: every DOS call of `amiga_platform.c` is one window
-   (`Swotl::beginIO`/`endIO`): Exec's VERTB and SOFTINT vectors, saved INTENA and DISK|BLITTER DMA
+   (`SWotL::beginIO`/`endIO`): Exec's VERTB and SOFTINT vectors, saved INTENA and DISK|BLITTER DMA
    back, `Permit`; the copper display stays, a VERTB server reads the keyboard and runs
    `Audio::verticalBlank`, then causes a software interrupt for `Audio::service` (sound
    plays on through a window, no mute; `endIO` unqueues one not yet dispatched); fields the

@@ -18,7 +18,7 @@ mkdir -p tmp
 run=$(mktemp -d "$PWD/tmp/pointer-measure.XXXXXX")
 export FSUAE_RUN="../tmp/${run##*/}/run" FSUAE_CLAIM_STRICT=1
 export AMIGA_CPU="${AMIGA_CPU:-68030}" JOY0=none JOY1=none
-export SWOTL_ELF="${SWOTL_ELF:-$PWD/amiga/out/Swotl.elf}"
+export SWOTL_ELF="${SWOTL_ELF:-$PWD/amiga/out/SWotL.elf}"
 move=${MOVE:-24}
 steps=
 for d in mx+4 my-4; do
@@ -105,6 +105,6 @@ continue
 EOF
 } > "$run/measure.gdb"
 printf 'Diagnostic logs: %s\n' "$run"
-bash amiga/debug.sh "" "$run/measure.gdb" "${SWOTL_EXE:-out/Swotl.exe}" > "$run/measure.log" 2>&1 || true
+bash amiga/debug.sh "" "$run/measure.gdb" "${SWOTL_EXE:-out/SWotL.exe}" > "$run/measure.log" 2>&1 || true
 grep '^POINTER' "$run/measure.log"
 grep -q '^POINTER_OK$' "$run/measure.log"

@@ -15,10 +15,10 @@ struct plat_rect;
 // (AGA or OCS/ECS copper display, the VERTB vector, the keyboard), the translated program
 // runs to its exit, and the machine is handed back. Disk access inside the
 // takeover goes through I/O windows (L7).
-class Swotl {
+class SWotL {
 public:
-    Swotl();
-    ~Swotl();
+    SWotL();
+    ~SWotL();
 
     bool isRunnable() const { return runnable; }
     // The guest's exit code (plat_exit).
@@ -42,8 +42,8 @@ public:
 
     // The display and I/O windows (set by the constructor); the VERTB
     // handler's owner (set at the takeover).
-    static Swotl* application;
-    static Swotl* active;
+    static SWotL* application;
+    static SWotL* active;
 
 private:
     void takeOver();

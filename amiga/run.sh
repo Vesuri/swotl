@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 . "$FSUAE_COMMON"
 
 ROM="${1:-$KICKSTART}"
-EXE="${SWOTL_EXE:-out/Swotl.exe}"
+EXE="${SWOTL_EXE:-out/SWotL.exe}"
 [ -f "$ROM" ] || { echo "Kickstart ROM not found: $ROM"; exit 1; }
 [ -f "$EXE" ] || { echo "not found: $EXE  (build first: make)"; exit 1; }
 
@@ -18,9 +18,9 @@ EXE="${SWOTL_EXE:-out/Swotl.exe}"
 RUN="$FSUAE_RUN"; DH0="$RUN/dh0"; DH1="$RUN/dh1"
 mkdir -p "$DH0/c" "$DH0/s" "$DH1" "$RUN/state"
 # The `cd` form is load-bearing for the GDB harnesses; keep both scripts alike.
-printf 'C:SetPatch QUIET\ncd dh1:\nSwotl %s\n' "${SWOTL_ARGS:-}" > "$DH0/s/startup-sequence"
+printf 'C:SetPatch QUIET\ncd dh1:\nSWotL %s\n' "${SWOTL_ARGS:-}" > "$DH0/s/startup-sequence"
 cp -f "$SETPATCH" "$DH0/c/SetPatch"
-cp -f "$EXE" "$DH1/Swotl"
+cp -f "$EXE" "$DH1/SWotL"
 rsync -a --exclude '*.pdf' ../ref/ "$DH1/"
 # A resumed .uss saved by a halted GDB session makes any build look frozen.
 rm -f "$RUN"/state/*.uss

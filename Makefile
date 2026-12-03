@@ -43,8 +43,8 @@ help:
 	@echo "  make test-amiga         m1b-logo on the A1200 model (FS-UAE + GDB capture, amiga/milestone.gdb.in; AMIGA_CPU=68030)"
 	@echo "  make test-amiga-workbench  Workbench start from the icon (tool types, drawer, result) and the Shell result"
 	@echo "  make gates              the step gates: test, sabotage, host milestones, Amiga, smoke and restoration"
-	@echo "  make amiga   build amiga/out/Swotl.exe"
-	@echo "  make amiga-release  build and verify separate stripped amiga/out/Swotl-release.exe"
+	@echo "  make amiga   build amiga/out/SWotL.exe"
+	@echo "  make amiga-release  build and verify separate stripped amiga/out/SWotL-release.exe"
 	@echo "  make smoke-release  boot the stripped executable under FS-UAE"
 	@echo "  make whdload        assemble the WHDLoad slaves into build/whdload/"
 	@echo "  make test-whdload   run the slaves under WHDLoad: smoke, boot, load, game FM, TFH and analog joystick, caches 030-060, campaign and pilot files"
@@ -633,25 +633,25 @@ amiga: gen-check
 	. amiga/env.sh && $(MAKE) -C amiga
 
 # The bench's sync image (docs/irq-plan.md I8), in its own build directory:
-# build/amiga-sync/out/Swotl.{elf,exe}.
+# build/amiga-sync/out/SWotL.{elf,exe}.
 amiga-sync: gen-check
 	mkdir -p build/amiga-sync && ln -sf ../../amiga/Makefile build/amiga-sync/Makefile
 	. amiga/env.sh && $(MAKE) -C build/amiga-sync REPO=../.. SYNC=1
 
 # Release image: built in build/amiga-release with RELEASE=1 (the player's
-# options only, amiga_platform.c), stripped to amiga/out/Swotl-release.exe.
+# options only, amiga_platform.c), stripped to amiga/out/SWotL-release.exe.
 # The WHDLoad test slaves' KEYS scripts run the diagnostic image, stripped
-# too (WHDLoad's LoadSeg of the symbol hunks never returns): Swotl-diag.exe.
+# too (WHDLoad's LoadSeg of the symbol hunks never returns): SWotL-diag.exe.
 amiga-release: amiga
 	mkdir -p build/amiga-release && ln -sf ../../amiga/Makefile build/amiga-release/Makefile
 	. amiga/env.sh && $(MAKE) -C build/amiga-release REPO=../.. RELEASE=1
-	. amiga/env.sh && elf2hunk build/amiga-release/out/Swotl.elf amiga/out/Swotl-release.exe -s
-	$(PYTHON) tools/hunk_size.py --release-of build/amiga-release/out/Swotl.exe amiga/out/Swotl-release.exe
-	. amiga/env.sh && elf2hunk amiga/out/Swotl.elf amiga/out/Swotl-diag.exe -s
-	$(PYTHON) tools/hunk_size.py --release-of amiga/out/Swotl.exe amiga/out/Swotl-diag.exe >/dev/null
+	. amiga/env.sh && elf2hunk build/amiga-release/out/SWotL.elf amiga/out/SWotL-release.exe -s
+	$(PYTHON) tools/hunk_size.py --release-of build/amiga-release/out/SWotL.exe amiga/out/SWotL-release.exe
+	. amiga/env.sh && elf2hunk amiga/out/SWotL.elf amiga/out/SWotL-diag.exe -s
+	$(PYTHON) tools/hunk_size.py --release-of amiga/out/SWotL.exe amiga/out/SWotL-diag.exe >/dev/null
 
 smoke-release: amiga-release
-	. amiga/env.sh && SWOTL_RELEASE=1 SWOTL_ELF="$(CURDIR)/build/amiga-release/out/Swotl.elf" amiga/debug.sh "" "$(CURDIR)/amiga/diag_smoke.gdb" "$(CURDIR)/amiga/out/Swotl-release.exe" | grep -q '^SWOTL_SMOKE_OK'
+	. amiga/env.sh && SWOTL_RELEASE=1 SWOTL_ELF="$(CURDIR)/build/amiga-release/out/SWotL.elf" amiga/debug.sh "" "$(CURDIR)/amiga/diag_smoke.gdb" "$(CURDIR)/amiga/out/SWotL-release.exe" | grep -q '^SWOTL_SMOKE_OK'
 
 whdload:
 	$(MAKE) -C whdload all test smoke boot-test load-test memfree memfree-512k campaign tour
@@ -664,10 +664,10 @@ run-whdload:
 	@$(PYTHON) -m translator.check gen
 	@. amiga/env.sh && $(MAKE) -s -C amiga && mkdir -p build/amiga-release \
 		&& ln -sf ../../amiga/Makefile build/amiga-release/Makefile && $(MAKE) -s -C build/amiga-release REPO=../.. RELEASE=1
-	@if [ ! amiga/out/Swotl-release.exe -nt build/amiga-release/out/Swotl.elf ]; then . amiga/env.sh \
-		&& elf2hunk build/amiga-release/out/Swotl.elf amiga/out/Swotl-release.exe -s \
-		&& $(PYTHON) tools/hunk_size.py --release-of build/amiga-release/out/Swotl.exe amiga/out/Swotl-release.exe; fi
-	@if [ ! build/whdload/SWotL.slave -nt whdload/SwotlSlave.s ] || [ ! build/whdload/SWotL.slave -nt whdload/Makefile ]; then \
+	@if [ ! amiga/out/SWotL-release.exe -nt build/amiga-release/out/SWotL.elf ]; then . amiga/env.sh \
+		&& elf2hunk build/amiga-release/out/SWotL.elf amiga/out/SWotL-release.exe -s \
+		&& $(PYTHON) tools/hunk_size.py --release-of build/amiga-release/out/SWotL.exe amiga/out/SWotL-release.exe; fi
+	@if [ ! build/whdload/SWotL.slave -nt whdload/SWotLSlave.s ] || [ ! build/whdload/SWotL.slave -nt whdload/Makefile ]; then \
 		$(MAKE) -C whdload all; fi
 	@. amiga/env.sh && $(PYTHON) tools/run_whdload.py $(RUN_ARGS)
 
@@ -686,7 +686,7 @@ test-whdload: whdload amiga-release
 	. amiga/env.sh && for s in "a1200-030" "a1200-030 --whdload-mmu" "a1200-040" "a1200-060"; do \
 		$(PYTHON) tools/test_whdload.py --mode run --setup $$s || exit 1; done
 	. amiga/env.sh && for t in Campaign Tour; do for s in a1200 a1200-060; do \
-		$(PYTHON) tools/test_whdload.py --mode run --slave build/whdload/$${t}Test.slave --exe amiga/out/Swotl-diag.exe \
+		$(PYTHON) tools/test_whdload.py --mode run --slave build/whdload/$${t}Test.slave --exe amiga/out/SWotL-diag.exe \
 		--ticks 15000 --setup $$s || exit 1; done; done
 
 install-data:
@@ -704,7 +704,7 @@ release:
 		{ echo "release needs a clean tree: commit or stash first"; exit 1; }
 	$(MAKE) amiga-release whdload install-data
 	$(PYTHON) tools/originals.py --check
-	$(PYTHON) tools/package_release.py amiga/out/Swotl-release.exe dist
+	$(PYTHON) tools/package_release.py amiga/out/SWotL-release.exe dist
 	$(PYTHON) tools/check_release.py dist
 
 release-check:
@@ -725,7 +725,7 @@ test-release-installer: whdload amiga-release install-data
 	. amiga/env.sh && $(PYTHON) tools/test_release_installer.py
 
 size: amiga
-	$(PYTHON) tools/hunk_size.py amiga/out/Swotl.exe
+	$(PYTHON) tools/hunk_size.py amiga/out/SWotL.exe
 
 smoke: amiga
 	. amiga/env.sh && $(GATE_LAUNCH) amiga/debug.sh "" "$(CURDIR)/amiga/diag_smoke.gdb" | grep -q '^SWOTL_SMOKE_OK'

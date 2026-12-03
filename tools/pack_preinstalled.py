@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Pack an installed Swotl drawer as a preinstalled LHA (local only: game data).
+"""Pack an installed SWotL drawer as a preinstalled LHA (local only: game data).
 
-    python3 tools/pack_preinstalled.py tmp/preinstalled/Swotl dist/Swotl-$(cat VERSION)-preinstalled-TFH.lha
+    python3 tools/pack_preinstalled.py tmp/preinstalled/SWotL dist/SWotL-$(cat VERSION)-preinstalled-TFH.lha
 
-Members: Swotl.info (the drawer icon beside DIR), then Swotl/<every file>.
+Members: SWotL.info (the drawer icon beside DIR), then SWotL/<every file>.
 The installed drawer comes from tools/test_release_installer.py --keep. The
 archive holds the user's original files and must never be committed or shared.
 """
@@ -20,7 +20,7 @@ def main():
     args = p.parse_args()
     files = {f.relative_to(args.drawer).as_posix(): f.read_bytes()
              for f in sorted(args.drawer.rglob('*')) if f.is_file() and f.suffix != '.uaem'}
-    assert {'Swotl.slave', 'Swotl.info', 'data/Swotl', 'data/SWOTL.EXE'} <= files.keys(), 'not an installed drawer'
+    assert {'SWotL.slave', 'SWotL.info', 'data/SWotL', 'data/SWOTL.EXE'} <= files.keys(), 'not an installed drawer'
     icon = args.drawer.with_name(args.drawer.name + '.info').read_bytes()
     stamp = release.dos_stamp(2026, 10, 24)
     out = release.write(args.archive, release.archive(args.drawer.name, files, icon, stamp))

@@ -16,7 +16,7 @@ root EXE + .OVL images (proved against DOSBox captures)
   -> flag-demand + liveness analysis
   -> 68020 register allocation (guest registers resident)
   -> Motorola-syntax .s (vasm), direct branches between known targets
-  -> link with the hand-written runtime -> Swotl.exe
+  -> link with the hand-written runtime -> SWotL.exe
 ```
 
 ## Products and ownership

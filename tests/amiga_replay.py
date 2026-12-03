@@ -168,20 +168,20 @@ def run(name, out, trace=None, plant=None, work=None):
         port = listener.getsockname()[1]
     env = dict(os.environ, DEBUG_PORT=str(port), FSUAE_PORT_PINNED='1',
                AMIGA_CPU=os.environ.get('AMIGA_CPU', '68030'),
-               SWOTL_ELF=str(work / 'out/Swotl.elf'), FSUAE_RUN=os.path.relpath(fresh_run_directory(out), ROOT / 'amiga'), FSUAE_CLAIM_STRICT='1',
+               SWOTL_ELF=str(work / 'out/SWotL.elf'), FSUAE_RUN=os.path.relpath(fresh_run_directory(out), ROOT / 'amiga'), FSUAE_CLAIM_STRICT='1',
                # EGA rows (the `ega-` tables): the OCS switch, unless SWOTL_ARGS is given (an ECS setup without it)
                SWOTL_ARGS=os.environ.get('SWOTL_ARGS', 'OCS' if name.startswith('ega-') else ''))
     # The diagnostic image carries the reference's event arrays (an EGA row's REP
     # slices reach 6 MB): past REPLAY_HUNK_LIMIT they would take the memory the
     # game and runtime allocate, so the run gets Zorro III RAM for them (68030+).
     # (no image: debug.sh stops on it; tests/test_replay_run_isolation.py launches none)
-    image = work / 'out/Swotl.exe'
+    image = work / 'out/SWotL.exe'
     if image.exists() and hunk_size.inspect(image.read_bytes())['allocated_hunk_bytes'] > REPLAY_HUNK_LIMIT:
         assert env['AMIGA_CPU'] not in ('68020', '68EC020'), 'Zorro III RAM needs a 32-bit CPU'
         env['EXTRA_ARGS'] = (env.get('EXTRA_ARGS', '') + f' --zorro_iii_memory={REPLAY_Z3_KB}').strip()
     with (capture / 'gdb.log').open('w') as log:
         command = [str(ROOT / 'amiga/debug.sh'), '', str(capture / 'fixture.gdb'),
-                   str(work / 'out/Swotl.exe')]
+                   str(work / 'out/SWotL.exe')]
         process = subprocess.Popen(command, env=env, stdout=log,
                                    stderr=subprocess.STDOUT, start_new_session=True)
         try:

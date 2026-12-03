@@ -26,7 +26,7 @@ import sys
 # fail if the expected unique load no longer exists.
 def load_site(symbol, address):
     dis = subprocess.check_output(['m68k-amiga-elf-objdump', '-d',
-        '--disassemble=' + symbol, 'amiga/out/Swotl.elf'], text=True)
+        '--disassemble=' + symbol, 'amiga/out/SWotL.elf'], text=True)
     base = int(re.search(r'^([0-9a-f]+) <' + symbol + r'>:', dis, re.M)[1], 16)
     ins = re.findall(r'^\s*([0-9a-f]+):\s+(?:[0-9a-f]{4}\s+)+(\S.*)$', dis, re.M)
     hits = [(i, re.search(r'move\.[bw] ' + address + r' .*?,(d[0-7])$', op))

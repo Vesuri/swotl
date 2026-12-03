@@ -267,8 +267,8 @@ def main():
                                                                  check=True, capture_output=True).stdout
         assert {'Install', 'SWotL.slave', 'SWotLInstallData'} <= PACKAGE.keys(), sorted(PACKAGE)
     else:
-        PACKAGE.update(members(ROOT / 'amiga/out/Swotl-release.exe'))
-    EXE['SWotL'] = PACKAGE.get('SWotL') or (ROOT / 'amiga/out/Swotl-release.exe').read_bytes()
+        PACKAGE.update(members(ROOT / 'amiga/out/SWotL-release.exe'))
+    EXE['SWotL'] = PACKAGE.get('SWotL') or (ROOT / 'amiga/out/SWotL-release.exe').read_bytes()
     REFERENCE_FILES.update((k, p) for k, p in host_tree(REFERENCE).items() if k not in SKIPPED)
     (ROOT / 'tmp').mkdir(exist_ok=True)
     for mode in args.modes:

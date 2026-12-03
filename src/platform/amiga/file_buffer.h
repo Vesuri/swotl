@@ -2,7 +2,7 @@
  * C library reads its files 512 bytes at a time, and the runtime (dos.c read_file)
  * passes a larger read on 4 KiB at a time (MEASURED: 650 of the 878 reads to
  * m3-demo-flight on the host model are 512 bytes, 86 are 4,096), and every
- * dos.library call runs in an I/O window of the takeover (Swotl.cpp beginIO), which
+ * dos.library call runs in an I/O window of the takeover (SWotL.cpp beginIO), which
  * hands the vectors back to Exec. A handle's reads therefore go through a buffer of
  * FILE_BUFFER_BYTES filled in one Read: a read or a seek the buffer holds runs
  * without a window. A read the buffer cannot finish runs in one window, the rest

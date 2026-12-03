@@ -209,7 +209,7 @@ them here. Structure for this port: [amiga-arch.md](amiga-arch.md). Elsewhere:
     `blitterWait` but defines none (asm-only upstream); every framework blit calls them.**
     Supply C++ bodies or use `WaitBlit()` before the first blit. — dormant under
     `--gc-sections` (L91). — *this repo `framework/AmigaHardware.h`/`.cpp`,
-    `src/platform/amiga/Swotl.cpp`*
+    `src/platform/amiga/SWotL.cpp`*
 
 ## G. Memory
 

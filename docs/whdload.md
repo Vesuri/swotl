@@ -1,7 +1,7 @@
 # WHDLoad slave — design rules
 
 Lessons from the sibling slaves, with SWOTL's use. Source:
-`whdload/SwotlSlave.s` (`make whdload` → `build/whdload/`); test:
+`whdload/SWotLSlave.s` (`make whdload` → `build/whdload/`); test:
 `tools/test_whdload.py` (`make test-whdload`; `--option` passes WHDLoad options, `--z3` adds
 Zorro III Fast); PreLoad contents: `tools/whdload_preload.py`. Playing under WHDLoad (sound, real speed, persistent drawer `tmp/whdload-run/<setup>`): `tools/run_whdload.py` (`make run-whdload RUN_ARGS=...`). Provenance: `Sl` Slicks, `Ve` Vette, `Rv` Revs, `Po`
 Pokeri, `RoF` Rescue on Fractalus, `P2` Prince of Persia 2 (each project's `docs/whdload*.md` and

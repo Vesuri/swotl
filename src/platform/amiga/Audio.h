@@ -22,7 +22,7 @@ public:
     static void handBack();
 
     // The field task after a vertical blank (plat_service; in I/O windows a
-    // software interrupt, Swotl.cpp): the next commands.
+    // software interrupt, SWotL.cpp): the next commands.
     static void service();
     // Vertical blank (in I/O windows Exec's VERTB chain): the commands on Paula.
     static void verticalBlank();

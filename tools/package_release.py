@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Create the minimal deterministic Amiga LHA distributions (LH5).
 
-    python3 tools/package_release.py amiga/out/Swotl-release.exe dist
+    python3 tools/package_release.py amiga/out/SWotL-release.exe dist
 
   dist/SWotL-<version>.lha          full release (GitHub), with the SWotL executable
   dist/SWotL-<version>-whdload.lha  for whdload.de: no SWotL executable; Install asks for it

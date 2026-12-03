@@ -1,13 +1,13 @@
 # SWOTL — Amiga cross-build (m68k-amiga-elf-gcc), A1200 68020/AGA.
 #
-#   . ./env.sh && make   — build out/Swotl.exe
+#   . ./env.sh && make   — build out/SWotL.exe
 #   make clean           — remove obj/ and out/
 #   ./run.sh             — boot in FS-UAE (A1200, Kickstart 3.1)
 #   ./debug.sh [ROM] [fixture.gdb] — source-level debug via the FS-UAE GDB stub
 #
 # Code lives under $(REPO)/src; this directory holds only build infrastructure.
 
-OUT      = out/Swotl
+OUT      = out/SWotL
 CC       = m68k-amiga-elf-gcc
 AS       = m68k-amiga-elf-as
 VASM     = vasmm68k_mot
@@ -40,7 +40,7 @@ LDFLAGS  = -Wl,--emit-relocs,--gc-sections,-Ttext=0,-Map=$(OUT).map
 
 # start.o first: DOS enters the first hunk at offset 0, and the link check below
 # holds _start there.
-OBJECTS = obj/start.o obj/main.o obj/Swotl.o obj/Input.o obj/Pointer.o obj/Audio.o obj/GCCRuntime.o \
+OBJECTS = obj/start.o obj/main.o obj/SWotL.o obj/Input.o obj/Pointer.o obj/Audio.o obj/GCCRuntime.o \
 	obj/framework_amiga_hardware.o obj/framework_bitmap.o \
 	obj/framework_copper_list.o obj/framework_palette24.o \
 	obj/gcc8_c_support.o obj/gcc8_a_support.o obj/memory.o obj/version.o \
@@ -101,7 +101,7 @@ obj/start.o: $(AMIGA_SRC)/start.c | obj
 obj/main.o: $(REPO)/src/main.cpp | obj
 	$(CC) $(CPPFLAGS) -c -o $@ $<
 
-obj/Swotl.o: $(AMIGA_SRC)/Swotl.cpp | obj
+obj/SWotL.o: $(AMIGA_SRC)/SWotL.cpp | obj
 	$(CC) $(CPPFLAGS) -c -o $@ $<
 
 obj/Pointer.o: $(AMIGA_SRC)/Pointer.cpp | obj

@@ -9,7 +9,7 @@ AmigaXDev `docs/reference/headless-fsuae.md`. This page holds what is specific t
 | Script | Role |
 |---|---|
 | `amiga/run.sh` | audible interactive boot through the shared `fsuae_options`/`fsuae_exec`; `DEBUG=1` adds the gdb stub |
-| `amiga/debug.sh [ROM] [fixture.gdb] [exe]` | boot under the gdb stub (startup line `Swotl MUSIC`); with a fixture, run it and exit with gdb's status (`make test-amiga` fills `amiga/milestone.gdb.in`) |
+| `amiga/debug.sh [ROM] [fixture.gdb] [exe]` | boot under the gdb stub (startup line `SWotL MUSIC`); with a fixture, run it and exit with gdb's status (`make test-amiga` fills `amiga/milestone.gdb.in`) |
 
 Boot volume: `dh0/s/startup-sequence` runs `C:SetPatch QUIET`, `cd dh1:` and the program; the
 user's own `SetPatch` comes from `SETPATCH` and is never committed. Kickstart: the shared

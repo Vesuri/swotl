@@ -31,7 +31,7 @@ set $d = (char *)rt_dac
 dump binary memory @OUT@/dac.bin $d $d+768
 set $pt = (unsigned char *)amiga_pointer_state
 dump binary memory @OUT@/pointer.bin $pt $pt+amiga_pointer_bytes
-set $display = Swotl::application->display
+set $display = SWotL::application->display
 if $display->queue.pending >= 0
   set $serial = $display->queuedSerial
   break *amiga_display_shown
@@ -64,7 +64,7 @@ if amiga_sprites
   dump binary memory @OUT@/stolen.bin $s $s+2
 end
 # VGA: 8 planes of 40 bytes per row; EGA (ecs-plan E5): 4 planes of 80, and
-# the EGA model's planes and registers (Swotl.cpp amiga_ega_*).
+# the EGA model's planes and registers (SWotL.cpp amiga_ega_*).
 if $bm
   set $n = $bm->BytesPerRow * 200
   set $k = 0

@@ -9,7 +9,7 @@
 // buffer has its own sprite data, written with that buffer's frame; the
 // vertical blank writes the shown buffer's position (guest position + lead +
 // hotspot) and visibility (rt_pointer_visible). On the OCS/ECS display (mode
-// 0Eh, Swotl.cpp) the same sprites show colour registers 25 and 30 (the
+// 0Eh, SWotL.cpp) the same sprites show colour registers 25 and 30 (the
 // colour's low nibble, no entry taken); a lowres sprite pixel is one logical
 // pixel there too.
 class Pointer {

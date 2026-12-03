@@ -1,8 +1,8 @@
-#include "Swotl.h"
+#include "SWotL.h"
 
 int main(int argc, char** argv)
 {
-    Swotl swotl;
+    SWotL swotl;
     if (!swotl.isRunnable()) {
         return 20; // AmigaDOS FAIL
     }

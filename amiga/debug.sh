@@ -16,14 +16,14 @@ cd "$(dirname "$0")"
 GDB="${GDB:-m68k-amiga-elf-gdb}"
 ROM="${1:-$KICKSTART}"
 [ -f "$ROM" ] || { echo "Kickstart ROM not found: $ROM"; exit 1; }
-ELF="${SWOTL_ELF:-out/Swotl.elf}"
+ELF="${SWOTL_ELF:-out/SWotL.elf}"
 [ -f "$ELF" ] || { echo "build first: make"; exit 1; }
 
 # KS 3.1 sets the AGA bits in GfxBase only after SetPatch (docs/amiga-lessons.md L8).
 [ -f "$SETPATCH" ] || { echo "SetPatch not found: $SETPATCH"; exit 1; }
 RUN="$FSUAE_RUN"; DH0="$RUN/dh0"; DH1="$RUN/dh1"; GDBHOME="$RUN/gdbhome"
 mkdir -p "$DH0/c" "$DH0/s" "$DH1" "$RUN/state" "$GDBHOME"
-# Do not simplify to `dh1:Swotl`: with the path form gdb resolves symbols
+# Do not simplify to `dh1:SWotL`: with the path form gdb resolves symbols
 # against the wrong base and no breakpoint is ever hit (Rescue on Fractalus).
 # MUSIC: fixtures check the guest path, which the references hold (music_skip off);
 # SWOTL_RELEASE=1 leaves it out for the release image, which refuses it.
@@ -35,7 +35,7 @@ if [ -n "${SWOTL_WORKBENCH:-}" ]; then
   printf '%s\n' 'DH0:c/SetPatch QUIET' 'DF0:C/Assign C: DF0:C' 'Assign LIBS: DF0:Libs' \
     'MakeDir RAM:ENV' 'Assign ENV: RAM:ENV' 'LoadWB' 'EndCLI >NIL:' > "$DH0/s/startup-sequence"
   # shellcheck disable=SC2086  # one tool type per word
-  python3 ../tools/tool_icon.py "$GAME/Swotl.info" ${SWOTL_TOOLTYPES:-} || exit 1
+  python3 ../tools/tool_icon.py "$GAME/SWotL.info" ${SWOTL_TOOLTYPES:-} || exit 1
 else
   rm -rf "$DH0/WBStartup"
   redirect=
@@ -43,10 +43,10 @@ else
     printf '%s\n' "$SWOTL_INPUT" > "$DH0/s/swotl-input"; redirect=' <S:swotl-input'
   fi
   music=' MUSIC'; [ -n "${SWOTL_RELEASE:-}" ] && music=
-  printf 'C:SetPatch QUIET\ncd dh1:\nSwotl%s%s %s\n' "$redirect" "$music" "${SWOTL_ARGS:-}" > "$DH0/s/startup-sequence"
+  printf 'C:SetPatch QUIET\ncd dh1:\nSWotL%s%s %s\n' "$redirect" "$music" "${SWOTL_ARGS:-}" > "$DH0/s/startup-sequence"
 fi
 cp -f "$SETPATCH" "$DH0/c/SetPatch"
-cp -f "${3:-out/Swotl.exe}" "$GAME/Swotl" || exit 1
+cp -f "${3:-out/SWotL.exe}" "$GAME/SWotL" || exit 1
 # The game's own data files next to the executable (local only, never committed).
 rsync -a --exclude '*.pdf' ../ref/ "$GAME/"
 rm -f "$RUN"/state/*.uss
@@ -59,7 +59,7 @@ fsuae_options
 FSUAE_LOG="$RUN/fsuae-dbg.log" fsuae_launch \
   --hard_drive_0="$DH0" --hard_drive_1="$DH1" ${BOOT[@]+"${BOOT[@]}"} \
   --window_width=720 --window_height=568 \
-  --remote_debugger_trigger=Swotl --state_dir="$RUN/state"
+  --remote_debugger_trigger=SWotL --state_dir="$RUN/state"
 
 for i in $(seq 1 60); do
   kill -0 "$FSUAE_PID" 2>/dev/null || { echo "FS-UAE exited early; see $RUN/fsuae-dbg.log"; exit 1; }

@@ -16,7 +16,7 @@ commands
   detach
   quit 1
 end
-break Swotl::handBack
+break SWotL::handBack
 continue
 # finish must be top-level: a resume command ends a breakpoint command list.
 finish

@@ -14,7 +14,7 @@ extern "C" {
 #include "amiga_platform.h"
 #include "fm_paula.h"
 }
-#include "Swotl.h"
+#include "SWotL.h"
 #include "DisplayQueue.h"
 #include "Input.h"
 #include "Audio.h"
@@ -123,8 +123,8 @@ static uint16_t beamLine() {
 
 uint8_t amiga_ntsc = 0;
 
-__attribute__((aligned(4))) Swotl* Swotl::application = 0;
-__attribute__((aligned(4))) Swotl* Swotl::active = 0;
+__attribute__((aligned(4))) SWotL* SWotL::application = 0;
+__attribute__((aligned(4))) SWotL* SWotL::active = 0;
 
 __attribute__((aligned(4))) static struct Interrupt vbiInterrupt, fieldInterrupt, ioKeyboardInterrupt, ioAudioInterrupt;
 
@@ -132,8 +132,8 @@ __attribute__((aligned(4))) static struct Interrupt vbiInterrupt, fieldInterrupt
 static uint32_t vbiHandler()
 {
     AmigaHardware::clearInterruptRequests(INTF_VERTB);
-    if (Swotl::active) {
-        Swotl::active->verticalBlank();
+    if (SWotL::active) {
+        SWotL::active->verticalBlank();
     }
     return 0;
 }
@@ -145,8 +145,8 @@ static uint32_t vbiHandler()
 static uint32_t fieldHandler()
 {
     AmigaHardware::clearInterruptRequests(INTF_SOFTINT);
-    if (Swotl::active) {
-        Swotl::active->field();
+    if (SWotL::active) {
+        SWotL::active->field();
     }
     return 0;
 }
@@ -171,7 +171,7 @@ static uint32_t ioKeyboardServer()
     return 0;
 }
 
-void Swotl::field()
+void SWotL::field()
 {
     rt_video_refresh();
 }
@@ -182,7 +182,7 @@ static bool sameVector(const struct IntVector& a, const struct IntVector& b)
 }
 
 // Our VERTB and SOFTINT vectors (call under Disable).
-void Swotl::takeVectors()
+void SWotL::takeVectors()
 {
     struct IntVector* vector = &SysBase->IntVects[INTB_VERTB];
     vector->iv_Data = 0;
@@ -196,13 +196,13 @@ void Swotl::takeVectors()
 
 // Exec's (call under Disable). The callers then request SOFTINT once: a cause
 // queued while the vector was ours still reaches Exec's dispatch.
-void Swotl::restoreVectors()
+void SWotL::restoreVectors()
 {
     SysBase->IntVects[INTB_VERTB] = oldVerticalBlankVector;
     SysBase->IntVects[INTB_SOFTINT] = oldSoftwareVector;
 }
 
-Swotl::Swotl() :
+SWotL::SWotL() :
     display(0),
     oldActiView(0),
     oldCopperList(0),
@@ -308,7 +308,7 @@ Swotl::Swotl() :
     amiga_chip_largest = AvailMem(MEMF_CHIP | MEMF_LARGEST);
 }
 
-Swotl::~Swotl()
+SWotL::~SWotL()
 {
     if (guestOpen) {
         amiga_guest_close();
@@ -336,7 +336,7 @@ Swotl::~Swotl()
     }
 }
 
-long Swotl::run()
+long SWotL::run()
 {
     takeOver();
     long code = amiga_guest_run();
@@ -347,7 +347,7 @@ long Swotl::run()
 // Takeover order and its mirror in handBack: docs/amiga-lessons.md L2, L4;
 // the template's ProductionRunner sequence, with Exec's VERTB vector in place
 // of the level-3 autovector (L10, L13: PORTS and EXTER stay on Exec).
-void Swotl::takeOver()
+void SWotL::takeOver()
 {
     oldActiView = GfxBase->ActiView;
     oldCopperList = (uint32_t*)GfxBase->copinit;
@@ -404,7 +404,7 @@ void Swotl::takeOver()
     Forbid();
 }
 
-void Swotl::handBack()
+void SWotL::handBack()
 {
     Input::end();
     Audio::handBack();
@@ -439,7 +439,7 @@ void Swotl::handBack()
 
 // Only readable state: COP1LC and BPLCON3 are write-only. Check after the
 // OS has processed the restored view, while our saved state still exists.
-uint16_t Swotl::restoreStatus() const
+uint16_t SWotL::restoreStatus() const
 {
     uint16_t status = 0;
     if (!active && !vectorTaken) {
@@ -471,7 +471,7 @@ uint16_t Swotl::restoreStatus() const
 
 // Each vertical blank: the mouse and typematic repeat, then the field task
 // (a published frame is due, D9).
-void Swotl::verticalBlank()
+void SWotL::verticalBlank()
 {
     // Publish first. A delayed VBI must leave the completed buffer queued,
     // never restart the copper in the visible window. Exclude higher-level
@@ -520,7 +520,7 @@ void Swotl::verticalBlank()
 // LoadView(NULL) stay, and the keyboard is read from a VERTB server (keys typed
 // during the window still reach the game). The vertical blanks the OS serves are
 // counted from graphics.library's own counter.
-void Swotl::beginIO()
+void SWotL::beginIO()
 {
     if (!vectorTaken || ioDepth++) {
         return;
@@ -547,7 +547,7 @@ void Swotl::beginIO()
     Permit();
 }
 
-void Swotl::endIO()
+void SWotL::endIO()
 {
     if (!vectorTaken || --ioDepth) {
         return;
@@ -575,7 +575,7 @@ void Swotl::endIO()
 
 // A complete palette is built only in the withdrawn back list. Palette-only
 // updates also bring that bitmap up to date before queuing its handoff.
-uint32_t Swotl::buildPalette(uint16_t back)
+uint32_t SWotL::buildPalette(uint16_t back)
 {
     if (rt_ega) {
         return buildPaletteEGA(back);
@@ -606,7 +606,7 @@ uint32_t Swotl::buildPalette(uint16_t back)
 // EGA: 32 colour registers of 12 bits, each 6-bit gun's top 4 bits (the EGA
 // levels 0, 15h, 2Ah, 3Fh are 0, 5, A, F exactly); the table records them in
 // LoadRGB32 layout (count 32, each gun the nibble repeated) for the checks.
-uint32_t Swotl::buildPaletteEGA(uint16_t back)
+uint32_t SWotL::buildPaletteEGA(uint16_t back)
 {
     static const uint8_t black[3] = {0, 0, 0};
     uint32_t* table = display->colours[back];
@@ -636,7 +636,7 @@ uint32_t Swotl::buildPaletteEGA(uint16_t back)
     return at;
 }
 
-void Swotl::setPaletteEGA(const uint8_t* colours)
+void SWotL::setPaletteEGA(const uint8_t* colours)
 {
     uint16_t back = beginDisplayUpdate();
     for (unsigned k = 0; k < 16 * 3; ++k) display->ega[k] = colours[k];
@@ -662,7 +662,7 @@ static void copySpan(uint8_t* d, const uint8_t* s, uint16_t n)
     }
 }
 
-uint16_t Swotl::beginDisplayUpdate()
+uint16_t SWotL::beginDisplayUpdate()
 {
     Disable();
     uint16_t back = display->queue.begin();
@@ -670,7 +670,7 @@ uint16_t Swotl::beginDisplayUpdate()
     return back;
 }
 
-void Swotl::setPalette(const uint8_t* dac)
+void SWotL::setPalette(const uint8_t* dac)
 {
     uint16_t back = beginDisplayUpdate();
     for (unsigned k = 0; k < 768; ++k) display->dac[k] = dac[k];
@@ -727,7 +727,7 @@ static void patchOver(const struct plat_patch* p, uint16_t lo, uint16_t hi, uint
     for (; y0 < y1; ++y0, chunky += stride) c2p(chunky, x1 - x0, 1, x0, y0, bitmap);
 }
 
-void Swotl::finishDisplayUpdate(uint16_t back, bool presenting)
+void SWotL::finishDisplayUpdate(uint16_t back, bool presenting)
 {
     // Each bitmap remembers changes since its own last conversion, including
     // updates that were replaced before a VBI. Bounds originate in guest
@@ -781,7 +781,7 @@ void Swotl::finishDisplayUpdate(uint16_t back, bool presenting)
     Enable();
 }
 
-void Swotl::present(const uint8_t* frame, const struct plat_rect* rects, int32_t n, const struct plat_patch* patch)
+void SWotL::present(const uint8_t* frame, const struct plat_rect* rects, int32_t n, const struct plat_patch* patch)
 {
     uint16_t back = beginDisplayUpdate();
     display->frame = frame;
@@ -797,36 +797,36 @@ void Swotl::present(const uint8_t* frame, const struct plat_rect* rects, int32_t
 extern "C" void plat_present(const uint8_t* view, const struct plat_rect* rects, int32_t n,
                              const struct plat_patch* patch)
 {
-    if (Swotl::application) Swotl::application->present(view, rects, n, patch);
+    if (SWotL::application) SWotL::application->present(view, rects, n, patch);
 }
 
 extern "C" void plat_palette(const uint8_t* dac)
 {
-    if (Swotl::application) {
-        Swotl::application->setPalette(dac);
+    if (SWotL::application) {
+        SWotL::application->setPalette(dac);
     }
 }
 
 extern "C" void plat_present_ega(const uint8_t* planes, const struct plat_rect* rects, int32_t n)
 {
-    if (Swotl::application) Swotl::application->present(planes, rects, n, 0);
+    if (SWotL::application) SWotL::application->present(planes, rects, n, 0);
 }
 
 extern "C" void plat_palette_ega(const uint8_t* colours)
 {
-    if (Swotl::application) Swotl::application->setPaletteEGA(colours);
+    if (SWotL::application) SWotL::application->setPaletteEGA(colours);
 }
 
 extern "C" void amiga_io_begin(void)
 {
-    if (Swotl::application) {
-        Swotl::application->beginIO();
+    if (SWotL::application) {
+        SWotL::application->beginIO();
     }
 }
 
 extern "C" void amiga_io_end(void)
 {
-    if (Swotl::application) {
-        Swotl::application->endIO();
+    if (SWotL::application) {
+        SWotL::application->endIO();
     }
 }

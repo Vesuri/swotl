@@ -12,7 +12,7 @@ relative="../tmp/${run##*/}"
 export FSUAE_RUN="$relative/run" FSUAE_CLAIM_STRICT=1
 export AMIGA_CPU="${AMIGA_CPU:-68030}" JOY0=none JOY1=none
 unset SWOTL_ARGS
-export SWOTL_ELF="${SWOTL_ELF:-$PWD/amiga/out/Swotl.elf}"
+export SWOTL_ELF="${SWOTL_ELF:-$PWD/amiga/out/SWotL.elf}"
 # Symbols, not link addresses: the stub relocates the program.
 # The offset of the instruction after the server's call into Input::keyboard.
 back=$(m68k-amiga-elf-objdump -d --disassemble=_ZL16ioKeyboardServerv "$SWOTL_ELF" |
@@ -27,6 +27,6 @@ print(int(ins[calls[0] + 1][0], 16) - base)')
 sed -e "s|@SERVER_BACK@|$back|" \
   amiga/keyboard_check.gdb > "$run/check.gdb"
 printf 'Diagnostic logs: %s\n' "$run"
-bash amiga/debug.sh "" "$run/check.gdb" "${SWOTL_EXE:-out/Swotl.exe}" > "$run/check.log" 2>&1 || true
+bash amiga/debug.sh "" "$run/check.gdb" "${SWOTL_EXE:-out/SWotL.exe}" > "$run/check.log" 2>&1 || true
 grep '^KEYBOARD' "$run/check.log"
 grep -q '^KEYBOARD_OK ' "$run/check.log"

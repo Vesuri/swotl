@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Audit the exact minimal LHA releases, their checksums and their members.
 
-    python3 tools/check_release.py dist [--exe amiga/out/Swotl-release.exe]
+    python3 tools/check_release.py dist [--exe amiga/out/SWotL-release.exe]
     python3 tools/check_release.py --notes   # the newest ReadMe entry, for GitHub
 
 Both archives (package_release.archive_names): the full one with the SWotL
@@ -128,7 +128,7 @@ def release_notes(readme):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('dist', type=Path, nargs='?', default=ROOT / 'dist')
-    parser.add_argument('--exe', type=Path, default=ROOT / 'amiga/out/Swotl-release.exe')
+    parser.add_argument('--exe', type=Path, default=ROOT / 'amiga/out/SWotL-release.exe')
     parser.add_argument('--notes', action='store_true')
     args = parser.parse_args()
     if args.notes:

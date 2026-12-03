@@ -26,13 +26,13 @@ Converged sibling pipeline plus SWOTL's use (`SWOTL:` rows). Provenance: `Sl` Sl
 `make amiga-release` builds the release image in `build/amiga-release`
 (`RELEASE=1`, `-DSWOTL_RELEASE`): Shell template `TFH/S,ANALOGJOYSTICK/S,OCS/S` and
 the same three tool types; the diagnostic MUSIC, BENCH and KEYS are refused. It
-writes `amiga/out/Swotl-release.exe` with the installed converter's
+writes `amiga/out/SWotL-release.exe` with the installed converter's
 `elf2hunk input.elf output.exe -s` and verifies no symbol/debug records remain
-and every loadable record matches `build/amiga-release/out/Swotl.exe`,
+and every loadable record matches `build/amiga-release/out/SWotL.exe`,
 including relocations and allocation headers. The diagnostic executable and
-ELF (`amiga/out/Swotl.*`) remain for fixtures and perf; the WHDLoad
+ELF (`amiga/out/SWotL.*`) remain for fixtures and perf; the WHDLoad
 Campaign/Tour test slaves (KEYS scripts) load its stripped copy
-`amiga/out/Swotl-diag.exe`. `make smoke-release` boots the
+`amiga/out/SWotL-diag.exe`. `make smoke-release` boots the
 release artifact with the smoke fixture and its own ELF, without MUSIC;
 `make test-amiga-workbench` checks its arguments. The slave
 ([whdload.md](whdload.md)) loads this stripped executable as `data/SWotL`.
