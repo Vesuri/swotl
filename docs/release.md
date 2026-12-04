@@ -124,6 +124,16 @@ whdload.de archive. Sibling shape:
   `test-release-installer`, `test-release-workbench`, `test-whdload` (21 runs, no alert); a
   second `make release` from clean `build/amiga-release`, `build/whdload`,
   `build/install-data` and `dist/`: both archives and the exe byte-identical.
+- SWOTL 1.5 (04.12.2026, built from `5598c29`): `SWotL-1.5.lha` 583,217 bytes, SHA-256
+  `3407611192aa72b2f7ab500ed106e4281923bc6077efee77992013fb5ddae61d`; `SWotL-1.5-whdload.lha`
+  39,266 bytes, `5744328b47458c4427deac263935d58c1b3d0ad6530ac4244b85edba5ba9e637`; exe
+  `f45d6dfca59197c9d338e4d60c03404f6d9c90f2de6067099cd77c41f58fde93` (1,459,776 bytes); slaves
+  `SWotL.slave` `e3038964444bb926162baa6e0146f4133775970f7a2f54546ac7c70b3f6fac10`,
+  `SWotL512K.slave` `607357a0418c5c5ba213564bfdc48c89b309a0e9a9ea12a42c9cbd046b31b7fa`; helper
+  `0a00eefe2610540d39c3639dc5e6b707990841179e84f32c764b07506d36b5db`. Code since 1.4: the
+  palette after its pending rows (`e24c11f`, gates there; user checked on screen). Audits
+  (validation scope): `make release`, `smoke-release`, `test-release-installer`,
+  `test_whdload.py --mode run` and `--ocs`; `make github-release`'s `release-check`.
 
 ## Package layout (converged)
 
