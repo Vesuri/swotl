@@ -39,6 +39,9 @@ AdLib FM (SPAZ), the only non-speaker audio the game has; RTSTANDY and SFXA
   with itself.
 - Reuse what the sibling ports learned (Slicks, Revs, Vette, Pokeri, Rescue on
   Fractalus): it is merged in AmigaXDev's docs (below); do not re-derive.
+- Run tests, fixtures and emulator runs under `nice -n 10`. Parallelize with at most half
+  the cores (`make -j`, worker pools: `hw.ncpu / 2`, `JOBS`), counting runs already going;
+  other projects share the machine.
 
 ## Validation scope
 
