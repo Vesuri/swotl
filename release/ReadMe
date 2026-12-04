@@ -110,6 +110,10 @@
 
  History:
  --------
+ version 1.5 (04.12.2026):
+ - a new screen no longer appears briefly in its own colours over the
+   previous screen's picture
+
  version 1.4 (03.12.2026):
  - sound no longer stutters while the game loads: it keeps playing during
    disk access, and files are read ahead in larger pieces, so the game
