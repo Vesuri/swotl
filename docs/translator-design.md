@@ -308,7 +308,12 @@ caller's DS where the I2 analysis cannot see it; host runs check, I3) and `irq-s
   film room). Vertical mickeys (`rt_mickeys_y`): 2 per count as DOSBox-X
   (host pixels), 1 on the production Amiga, as a real PC mouse's equal counts
   per inch (user 2026-10-29). Mode set marks the whole
-  frame; DAC block sets go to `plat_palette` at once. No frame is read to
+  frame; DAC block sets go to `plat_palette` at once, after the rows stored
+  before them are presented (`rt_palette_rows`; a VGA's DAC change shows over what video
+  memory holds): a new screen's picture is drawn and its palette loaded with no poll
+  between, so otherwise the palette showed over the previous screen's pixels (host run:
+  no stored pixel or EGA plane byte unpresented at a palette change; plants
+  `palette-rows`, `palette-rows-ega`). No frame is read to
   find changes. Amiga (machine taken over, `SWotL.cpp`): an 8-plane copper
   display (framework `CopperList`/`Bitmap`), a copy-free derivative of
   Kalms' `c2p1x1_8_c5_030_2` straight from guest memory (one call per

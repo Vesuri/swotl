@@ -276,6 +276,8 @@ SABOTAGE = {
     "ax": "AX of the tenth service result off by one",
     "psp": "one command-tail byte of the PSP changed at the guest entry",
     "dac": "one DAC gun off at each DAC change",
+    "palette-rows": "a palette change shows before the rows stored ahead of it (rt_palette_rows returns at once)",
+    "palette-rows-ega": "an EGA palette change shows before the plane bytes stored ahead of it",
     "vram": "graphics driver stores to video memory not marked (rt_vram_mark returns at once)",
     "far": "every dispatch row near-only (rt_dispatch_far must stop, R14e)",
     "irq-stack": "rt_irq_async runs the IRQ0 handler on the interrupted stack (private SS:SP not set, I4)",
@@ -311,7 +313,7 @@ SABOTAGE_AT = {"missing-file": "c83-program-disk-prompt", "keyon": "m2-choose-si
                "irq-main": "m3-demo-flight", "irq-handler": "m2-choose-side",
                "mouse-motion": "c9-mouse-menu",
                "mouse-buttons": "c9-mouse-menu",
-               "ega-bit-mask": "ega-m1b-logo", "ega-latch": "ega-m1b-logo", "ega-write-mode-1": "ega-m2-choose-side"}
+               "palette-rows-ega": "ega-c31-map-briefing-return", "ega-bit-mask": "ega-m1b-logo", "ega-latch": "ega-m1b-logo", "ega-write-mode-1": "ega-m2-choose-side"}
 
 
 def planted_ega_elf(name: str, base: Path | None = None) -> Path:
@@ -463,6 +465,8 @@ class Host:
         self.music_masked: set[int] = set()
         if sabotage == "vram":
             e.write(self.syms["rt_vram_mark"], b"\x4e\x75")  # rts
+        if sabotage in ("palette-rows", "palette-rows-ega"):
+            e.write(self.syms["rt_palette_rows"], b"\x4e\x75")  # rts
         if sabotage in ("irq-stack", "irq-state", "irq-sentinel"):
             a = self.syms["rt_irq_async"]
             code = e.read(a, self.syms["rt_irq_async_back"] + 0x40 - a)
@@ -947,8 +951,17 @@ class Host:
             self.check_pointer_ega(args[0], page)
             self.e.write(self.syms["rt_present_due"], b"\1")
         elif n == "plat_palette_ega":
-            pass
+            # A palette change shows with every plane byte stored before it (a VGA's
+            # DAC change shows over what video memory holds; video.c rt_palette_rows).
+            page = self.ega_page()
+            if page != self.ega_shown and not self.display_miss:
+                miss = sum(1 for o in range(4 * EGA_PAGE) if page[o] != self.ega_shown[o])
+                self.display_miss = f"EGA palette after present {self.presents}: {miss} changed " \
+                    "plane bytes not presented before it"
         elif n == "plat_palette":
+            if self.vram_written and not self.display_miss:
+                self.display_miss = f"palette after present {self.presents}: {len(self.vram_written)} " \
+                    "stored pixels not presented before it"
             if self.sabotage == "dac":
                 self.e.write(args[0] + 300, bytes([self.mem(args[0] + 300, 1)[0] ^ 1]))
         elif n == "plat_sfx_wanted":

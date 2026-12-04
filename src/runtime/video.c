@@ -13,9 +13,10 @@
  * outermost driver call returns and presented at the first vertical blank
  * after that while no driver call runs. A platform that counts vertical
  * blanks may cap the loop at one pass per field (rt_frame_cap). DAC block
- * sets reach the platform at once, as on the VGA. The vertical blank's work runs at a poll point or in
- * the platform's field task (an interrupt, docs/irq-plan.md I5); `busy`
- * keeps it off the main thread's display path. */
+ * sets reach the platform at once, as on the VGA, after the rows stored
+ * before them (rt_palette_rows). The vertical blank's work runs at a poll
+ * point or in the platform's field task (an interrupt, docs/irq-plan.md
+ * I5); `busy` keeps it off the main thread's display path. */
 #include "runtime.h"
 #include "platform.h"
 
@@ -271,6 +272,19 @@ static void present(void)
     }
 }
 
+/* Before a palette change: the rows stored since the last frame, as a VGA
+ * shows them before its DAC changes. The game draws a new screen's picture
+ * and then loads its palette, with no poll between; were the rows left for
+ * the poll, the palette would show with the previous screen's pixels. Its
+ * own symbol: tests/host_run.py plants it away (SABOTAGE palette-rows). */
+void rt_palette_rows(void);
+__attribute__((noinline)) void rt_palette_rows(void)
+{
+    if (rt_vram_top < rt_vram_bottom) {
+        present();
+    }
+}
+
 /* Frames end at the game's mouse poll: polled within the last second of
  * IRQ0 deliveries at the programmed rate. */
 static int framed(void)
@@ -366,6 +380,7 @@ void rt_int10(void)
         }
         set_mode();
         vram_all();
+        rt_palette_rows();
         if (ega_mode()) {
             ega_palette();
         } else {
@@ -385,10 +400,12 @@ void rt_int10(void)
             }
             rt_ega_regs.overscan = rd8(a + 16);
             if (ega_mode()) {
+                rt_palette_rows();
                 ega_palette();
             }
         } else if (AL(rt_r.ax) == 0x12) {
             dac_block(1);
+            rt_palette_rows();
             plat_palette(rt_dac);
         } else if (AL(rt_r.ax) == 0x17) {
             dac_block(0);
