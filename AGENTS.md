@@ -51,9 +51,18 @@ AdLib FM (SPAZ), the only non-speaker audio the game has; RTSTANDY and SFXA
   backend integration where affected, and their sabotage; build and smoke the
   Amiga image for platform changes. Do not rerun translator, DOS/file/input,
   whole-game host or diagnostic replay suites for isolated audio synthesis.
-- Translator or shared runtime changes: affected differential/guard/sabotage
-  tests and relevant original-game host/replay fixtures; broaden when shared
-  memory, flags, control flow, interrupts or other cross-cutting contracts change.
+- Default to the smallest set that exercises the change: its own check and plant,
+  a few host or replay scenarios that reach the changed path (2-3, not a suite),
+  `make smoke` for an Amiga image change. Whole suites (`test-host-all`,
+  `test-host-ega`, all replays, `test-whdload`, `make gates`) only when the user
+  asks or the change alters translator output or a cross-cutting contract
+  (guest memory, flags, control flow, interrupt delivery).
+- Translator changes: affected differential/guard/sabotage tests and relevant
+  host/replay fixtures. Runtime or platform changes local to one surface (display,
+  input, files, sound): that surface's checks and a few scenarios that use it.
+- Example (user 2026-12-04): the palette shown after its pending rows (video.c)
+  needed its host check and plants on 2-3 screen-change scenarios (VGA, EGA) and
+  `make smoke`; not test-host-all, test-host-ega or the replay suites.
 - Docs-only changes: consistency and diff checks. Build/release changes: affected
   builds, image audits and launch/package checks.
 - Preserve every selected check, oracle and tolerance. Scope by dependencies,
