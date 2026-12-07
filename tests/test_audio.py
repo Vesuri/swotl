@@ -2,7 +2,8 @@
 """Production Paula backend: sample ownership, zero-volume attack, the restart's
 DMA-off window (two outgoing periods), Chip lifetime,
 the field's OPL snapshot (taken with interrupts disabled; a tick when they
-return must not reach it), prerendered effects (a Chip block per wanted
+return must not reach it), key-on restarts on their CIA tick (the edge's IRQ0
+delivery + the delay; late or without ticks at the vertical blank), prerendered effects (a Chip block per wanted
 captured id, even, the Fast render buffer released, the sample player run
 without TFH; the cache written in one Write, loaded instead of rendering in two
 reads into one Chip block of the effects' rounded sizes, or a read per effect when
@@ -23,6 +24,8 @@ HEADERS = {
     'hardware/dmabits.h': '#define DMAF_AUD0 1\n#define DMAF_AUD1 2\n#define DMAF_AUD2 4\n#define DMAF_AUD3 8\n#define DMAF_SETCLR 32768\n',
     'runtime.h': '''#include <stdint.h>
 extern uint8_t rt_opl[256], rt_opl_keyon[9], rt_sfx_id[3], rt_sfx_starts[3];
+extern uint32_t rt_opl_keyon_at[9];
+extern volatile uint32_t rt_irq0_runs;
 #define RT_SFX_IDS 39
 struct rt_sfx_write { uint16_t tick; uint8_t reg, value; };
 extern struct rt_sfx_write rt_sfx_capture[64];
@@ -106,10 +109,12 @@ void amiga_io_end() { --ioDepth; }
 static uint8_t snapshot;     // rt_opl[B0] when interrupts were last disabled
 void Disable() { snapshot = rt_opl[0xb0]; }
 void Enable() { rt_opl[0xb0] ^= 0x20; }     // a tick as soon as they return
-static int8_t pcm[16], fmPCM[16];
+static int8_t pcm[16], fmPCM[16], notePCM[16];
 static unsigned field;
 extern "C" {
 uint8_t rt_opl[256], rt_opl_keyon[9], rt_sfx_id[3], rt_sfx_starts[3];
+uint32_t rt_opl_keyon_at[9];
+volatile uint32_t rt_irq0_runs;
 struct rt_sfx_write rt_sfx_capture[64];
 uint16_t rt_sfx_first[RT_SFX_IDS], rt_sfx_writes[RT_SFX_IDS];
 uint8_t rt_sfx_opl[256];
@@ -151,6 +156,11 @@ void fm_field(const uint8_t *opl, const uint8_t *keyon, uint16_t mask, fm_voice 
     assert(opl != rt_opl && keyon != rt_opl_keyon && opl[0xb0] == snapshot);
     assert(mask == 7);
     for (int k = 0; k < 4; ++k) v[k] = {fmPCM, 16, 200, 16, 0, (int8_t)(3+k)};
+    // voice 3 on OPL channel 6: a new note at each of its key-on edges
+    static uint8_t last;
+    if (keyon[6] != last) v[3] = {notePCM, 16, 300, 20, 1, 6};
+    else if (keyon[6]) v[3] = {notePCM, 16, 300, 20, 0, 6};
+    last = keyon[6];
 }
 }
 int main() {
@@ -182,6 +192,41 @@ int main() {
     assert(amiga_audio_restarts == 2 && PAULA[0].lc == pcm && PAULA[0].len == 8);
     assert(beam.n - reads >= 10);
     retrigger = false;
+    // A key-on edge in IRQ0 delivery 100: armed for delivery 100 + the delay,
+    // started by that CIA tick, not by the vertical blank.
+    Audio::service();
+    Audio::verticalBlank();
+    unsigned before = amiga_audio_restarts;
+    rt_opl_keyon[6]++; rt_opl_keyon_at[6] = 100; rt_irq0_runs = 103;
+    Audio::service();
+    Audio::verticalBlank();
+    assert(amiga_audio_armed == 8 && amiga_audio_restarts == before && PAULA[3].lc == fmPCM);
+    rt_irq0_runs = 100 + KEYON_DELAY - 1;
+    Audio::tick();
+    assert(amiga_audio_armed == 8 && amiga_audio_restarts == before);
+    rt_irq0_runs = 100 + KEYON_DELAY;
+    Audio::tick();
+    assert(!amiga_audio_armed && amiga_audio_restarts == before + 1 && amiga_audio_tick_restarts == 1);
+    assert(PAULA[3].lc == notePCM && PAULA[3].per == 300 && PAULA[3].vol == 20 && amiga_audio_keyon_slack == KEYON_DELAY - 3);
+    Audio::service();
+    Audio::verticalBlank();
+    assert(amiga_audio_restarts == before + 1);
+    // The field task past the edge's tick: at the vertical blank, counted late.
+    rt_opl_keyon[6]++; rt_opl_keyon_at[6] = 200; rt_irq0_runs = 200 + KEYON_DELAY;
+    Audio::service();
+    assert(!amiga_audio_armed && amiga_audio_late_restarts == 1);
+    Audio::verticalBlank();
+    assert(amiga_audio_restarts == before + 2);
+    // No CIA tick reaches it (no timer): the third vertical blank starts it.
+    rt_opl_keyon[6]++; rt_opl_keyon_at[6] = 300; rt_irq0_runs = 300;
+    for (int k = 0; k < ARMED_FIELDS - 1; ++k) {
+        Audio::service();
+        Audio::verticalBlank();
+        assert(amiga_audio_armed == 8 && amiga_audio_restarts == before + 2);
+    }
+    Audio::service();
+    Audio::verticalBlank();
+    assert(!amiga_audio_armed && amiga_audio_restarts == before + 3);
     Audio::handBack();
     Audio::end();
     assert(allocations.empty());
@@ -284,12 +329,15 @@ def run(plant=None):
         result = subprocess.run([str(exe)], capture_output=True)
         assert bool(result.returncode) == bool(plant), result.stderr.decode()
         print(f'Audio: {plant} sabotage caught' if plant else
-              'Audio: sample merge, silent attack restart, restart window, Chip release, OPL snapshot, prerendered effects and their cache: ok')
+              'Audio: sample merge, silent attack restart, restart window, key-on restart on its tick, Chip release, OPL snapshot, prerendered effects and their cache: ok')
 
 
 PLANTS = {'silent-attack': ('if (!v.loop)', 'if (!v.loop || !v.volume)'),
           'restart-period': ('(2u * outgoing + 226) / 227 + 2', 'outgoing / 227 + 4'),
           'restart-wait': ('    waitLines(lines < RESTART_LINES_MAX', '    if (0) waitLines(lines < RESTART_LINES_MAX'),
+          'field-restart': ('if (left > 0) {', 'if (false) {'),
+          'tick-early': ('(int32_t)(now - armedAt[c]) >= 0', '(int32_t)(now - armedAt[c]) >= -1'),
+          'armed-forever': ('if (++armedFields[c] < ARMED_FIELDS) continue;', 'if (true) continue;'),
           'live-opl': ('fm_field(opl, keyon, mask, v)', 'fm_field(rt_opl, rt_opl_keyon, mask, v)'),
           'effects-only': ('tfhChip || effects ?', 'tfhChip ?'),
           'effect-pad': ('for (uint32_t k = n; k < bytes; ++k) pcm[k] = 0;', ''),

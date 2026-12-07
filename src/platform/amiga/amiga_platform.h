@@ -39,6 +39,9 @@ void amiga_mouse_script_buttons(uint32_t buttons);
 
 /* The FM re-hoster's next commands (Audio.cpp), from plat_service. */
 void amiga_audio_service(void);
+/* Audio.cpp: key-on restarts armed for a CIA tick, started from its interrupt. */
+extern volatile uint16_t amiga_audio_armed;
+void amiga_audio_tick(void);
 
 /* 1 for an NTSC display (60 Hz fields, NTSC clocks), from graphics'
  * DisplayFlags at SWotL's open: the mode LoadView(NULL) gives at the

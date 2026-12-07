@@ -73,6 +73,8 @@ G_DS	equ	1
 	xref	rt_opl
 	xref	rt_opl_index
 	xref	rt_opl_keyon
+	xref	rt_opl_keyon_at
+	xref	rt_irq0_runs
 	xref	rt_music_skip
 	xref	rt_sfx_id
 	xref	rt_sfx_starts
@@ -442,6 +444,15 @@ port_in:
 	movem.l	(a7)+,d0-d1/a1
 	rts
 
+; A key-on edge (d7 = B0-B8): its count and the IRQ0 delivery it came in
+; (Audio.cpp starts the note on its tick); outside rt_out8's short branches.
+opl_keyon:
+	lea	rt_opl_keyon-$b0,a0
+	addq.b	#1,(a0,d7.w)
+	lea	rt_opl_keyon_at-$b0*4,a0
+	move.l	rt_irq0_runs,(a0,d7.w*4)
+	rts
+
 ; AdLib byte writes (and per channel the key-on edges, B0-B8 bit 5 rising)
 ; and the PIC's non-specific EOI here (ports.c); d7 and a0 clobbered.
 rt_out8:
@@ -480,9 +491,7 @@ rt_out8:
 	btst	#5,(a0,d7.w)
 	bne.s	.opl_store
 	move.b	d6,(a0,d7.w)
-	lea	rt_opl_keyon-$b0,a0
-	addq.b	#1,(a0,d7.w)
-	rts
+	bra	opl_keyon
 .opl_store:
 	move.b	d6,(a0,d7.w)
 	rts

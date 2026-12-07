@@ -79,13 +79,22 @@ Music stays enabled through the FM re-hoster in both effect modes.
   the loop's end, a key-on restarts its channel (DMA off for two outgoing
   periods, Paula's idle point, ≤ 16 lines, a VHPOSR wait the link audits;
   Revs, Rescue on Fractalus);
+  a key-on restart starts 8 CIA ticks (33.8 ms) after its edge's IRQ0 delivery
+  (`rt_opl_keyon_at`), from that tick's interrupt (AmigaXDev 5fb1bb8): SPAZ's
+  236.7 Hz tick is no fraction of the field, so field-start restarts put the
+  title music's 20-tick beat on 4 or 5 fields (215/52 of its gaps, DOSBox OPL
+  trace). A new-channel restart, or one the field task reaches past its tick
+  (bunched ticks after a held stretch: 4 of 300 key-on restarts in the title
+  music, 68020 A1200 model), starts at the vertical blank; one no tick reaches
+  at the third. `t-audio` checks it (plants `field-restart`, `tick-early`,
+  `armed-forever`);
   in I/O windows the same work from Exec's VERTB chain and a software
   interrupt (amiga-arch run step 6), no mute. Voices 0, 3 left, 1, 2 right. Alt-S, Alt-E and
   pause are SPAZ's own key-offs. Cost before R34 (68020 A1200 model, demo
   flight, 100 fields, one capture per build): about 5.0% with short loops and
   8.5% with the longer loops (+48 KB Chip). This samples audio cost, not a
   fixed-work frame-rate comparison.
-- Key-on edges: `rt_opl_keyon` (`rt_out8`). Oracle in every host run
+- Key-on edges: `rt_opl_keyon` and their IRQ0 delivery `rt_opl_keyon_at` (`rt_out8`). Oracle in every host run
   (`check_opl`): AdLib writes per port and value = the reference's
   `ports.csv`; `rt_opl`, `rt_opl_keyon` = a recount of the host's writes;
   sabotage `keyon`.

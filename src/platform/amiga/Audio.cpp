@@ -60,6 +60,27 @@ __attribute__((aligned(4))) volatile uint32_t amiga_audio_effect_bytes = 0;   //
 volatile uint8_t amiga_audio_effect_cached = 0;   // 1 loaded from the cache, 2 written to it (diagnostics)
 }
 
+// Key-on restarts on their tick (AmigaXDev 5fb1bb8, share/dos-runtime/PORT.md):
+// SPAZ's 236.7 Hz tick is no fraction of the field, so a note started at the
+// next vertical blank lands a beat of one tick count on two field counts (the
+// title music's 20-tick beat on 4 or 5 fields, up to 20 ms uneven). A voice
+// fm_field restarts for a key-on edge starts amiga_audio_keyon_delay CIA ticks
+// after the edge's IRQ0 delivery (rt_opl_keyon_at), from that tick's interrupt
+// (amiga_audio_tick); a restart without an edge this field (a new channel), or
+// one the field task reached too late, starts at the vertical blank as before.
+// The delay covers the field task's latency (up to a field and its fm_field).
+#define KEYON_DELAY 8
+#define ARMED_FIELDS 3      // no tick reached it (no CIA timer): the vertical blank starts it
+extern "C" {
+__attribute__((aligned(4))) volatile uint32_t amiga_audio_keyon_delay = KEYON_DELAY;
+__attribute__((aligned(4))) volatile uint32_t amiga_audio_tick_restarts = 0;  // key-on restarts on their tick (diagnostics)
+__attribute__((aligned(4))) volatile uint32_t amiga_audio_late_restarts = 0;  // key-on restarts at the field: past their tick (diagnostics)
+__attribute__((aligned(4))) volatile uint32_t amiga_audio_keyon_slack = 0xffffffffu;  // fewest ticks left when armed (diagnostics)
+volatile uint16_t amiga_audio_armed = 0;    // voices waiting for their tick
+}
+__attribute__((aligned(4))) static uint32_t armedAt[FM_VOICES];
+static uint8_t armedFields[FM_VOICES];
+
 static_assert(sizeof(struct rt_sfx_write) == sizeof(struct fm_write), "capture and fm_effect write layouts");
 
 bool Audio::begin()
@@ -380,6 +401,7 @@ void Audio::takeOver()
 void Audio::handBack()
 {
     running = false;
+    amiga_audio_armed = 0;
     for (uint16_t c = 0; c < FM_VOICES; ++c) {
         PAULA[c].vol = 0;
     }
@@ -393,10 +415,14 @@ void Audio::service()
     // field task runs at interrupt level, the tick masked for the copy.
     typedef uint32_t __attribute__((may_alias)) Long;
     static uint8_t opl[256] __attribute__((aligned(4)));
-    static uint8_t keyon[9], id[TFH_SLOTS], starts[TFH_SLOTS];
+    static uint8_t keyon[9], lastKeyon[9], id[TFH_SLOTS], starts[TFH_SLOTS];
+    static uint32_t keyonAt[9] __attribute__((aligned(4)));
     Disable();
     for (uint16_t k = 0; k < 256; k += 4) *(Long*)(opl + k) = *(const Long*)(rt_opl + k);
-    for (uint16_t k = 0; k < 9; ++k) keyon[k] = rt_opl_keyon[k];
+    for (uint16_t k = 0; k < 9; ++k) {
+        keyon[k] = rt_opl_keyon[k];
+        keyonAt[k] = rt_opl_keyon_at[k];
+    }
     for (uint16_t k = 0; k < TFH_SLOTS; ++k) {
         id[k] = rt_sfx_id[k];
         starts[k] = rt_sfx_starts[k];
@@ -409,14 +435,38 @@ void Audio::service()
     for (uint16_t k = 0; k < TFH_SLOTS; ++k) {
         if (mask & (7u << (3 * k))) v[k] = t[k];
     }
+    uint32_t delay = amiga_audio_keyon_delay;
     Disable();
+    uint32_t now = rt_irq0_runs;
+    uint16_t armed = amiga_audio_armed;
     for (uint16_t c = 0; c < FM_VOICES; ++c) {
+        uint16_t bit = 1u << c;
+        int16_t ch = v[c].channel;
+        if (!v[c].loop) {
+            armed &= ~bit;      // silent: nothing to start
+        } else if (v[c].restart && ch >= 0 && ch < 9 && keyon[ch] != lastKeyon[ch]) {
+            int32_t left = (int32_t)(keyonAt[ch] + delay - now);
+            if (left > 0) {
+                armedAt[c] = keyonAt[ch] + delay;
+                armedFields[c] = 0;
+                armed |= bit;
+                v[c].restart = 0;
+                if ((uint32_t)left < amiga_audio_keyon_slack) amiga_audio_keyon_slack = left;
+            } else {
+                armed &= ~bit;
+                ++amiga_audio_late_restarts;
+            }
+        } else if (v[c].restart) {
+            armed &= ~bit;      // a new channel: at the field
+        }
         // a restart the vertical blank has not staged yet still happens
-        if (fresh && pending[c].restart) v[c].restart = 1;
+        if (fresh && pending[c].restart && !(armed & bit)) v[c].restart = 1;
         pending[c] = v[c];
     }
+    amiga_audio_armed = armed;
     fresh = true;
     Enable();
+    for (uint16_t k = 0; k < 9; ++k) lastKeyon[k] = keyon[k];
 }
 
 static void waitLines(uint16_t lines)
@@ -431,35 +481,17 @@ static void waitLines(uint16_t lines)
     }
 }
 
-void Audio::verticalBlank()
+// Restarts the voices in `restart` from their first sample: DMA off for up to
+// two outgoing periods, then the pending loop, period and volume. Its own
+// symbol: amiga/Makefile audits the VHPOSR wait between the DMACON writes.
+__attribute__((noinline)) static void startVoices(uint16_t restart)
 {
-    if (!running || !fresh) return;
-    fresh = false;
-    uint16_t restart = 0, outgoing = 0;
+    uint16_t outgoing = 0;
     for (uint16_t c = 0; c < FM_VOICES; ++c) {
-        const struct fm_voice& v = pending[c];
-        if (!v.loop) {
-            PAULA[c].vol = 0;   // silence: the loop plays on, unheard
-            continue;
-        }
-        // A silent attack still starts its PCM and latches its repeat segment.
-        if (v.restart) {
-            restart |= DMAF_AUD0 << c;
-            if (shownPeriod[c] > outgoing) outgoing = shownPeriod[c];
-            PAULA[c].vol = 0;
-            continue;
-        }
-        if (v.loop != shownLoop[c] || v.bytes != shownBytes[c]) {
-            PAULA[c].lc = v.loop;   // latched at the running loop's end
-            PAULA[c].len = v.bytes / 2;
-        }
-        PAULA[c].per = v.period;
-        PAULA[c].vol = v.volume;
-        shownLoop[c] = v.loop;
-        shownBytes[c] = v.bytes;
-        shownPeriod[c] = v.period;
+        if (!(restart & (DMAF_AUD0 << c))) continue;
+        if (shownPeriod[c] > outgoing) outgoing = shownPeriod[c];
+        PAULA[c].vol = 0;
     }
-    if (!restart) return;
     *dmaconPointer = restart;
     uint16_t lines = (2u * outgoing + 226) / 227 + 2;
     waitLines(lines < RESTART_LINES_MAX ? lines : RESTART_LINES_MAX);
@@ -476,6 +508,68 @@ void Audio::verticalBlank()
         ++amiga_audio_restarts;
     }
     *dmaconPointer = DMAF_SETCLR | restart;
+}
+
+void Audio::verticalBlank()
+{
+    if (!running || !fresh) return;
+    fresh = false;
+    uint16_t restart = 0;
+    for (uint16_t c = 0; c < FM_VOICES; ++c) {
+        const struct fm_voice& v = pending[c];
+        uint16_t bit = 1u << c;
+        bool due = v.restart;
+        if (amiga_audio_armed & bit) {
+            if (++armedFields[c] < ARMED_FIELDS) continue;     // its tick starts it
+            Disable();
+            due = (amiga_audio_armed & bit) != 0;
+            amiga_audio_armed &= ~bit;
+            Enable();
+            if (!due) continue;     // a tick started it meanwhile
+        }
+        if (!v.loop) {
+            PAULA[c].vol = 0;   // silence: the loop plays on, unheard
+            continue;
+        }
+        // A silent attack still starts its PCM and latches its repeat segment.
+        if (due) {
+            restart |= DMAF_AUD0 << c;
+            continue;
+        }
+        if (v.loop != shownLoop[c] || v.bytes != shownBytes[c]) {
+            PAULA[c].lc = v.loop;   // latched at the running loop's end
+            PAULA[c].len = v.bytes / 2;
+        }
+        PAULA[c].per = v.period;
+        PAULA[c].vol = v.volume;
+        shownLoop[c] = v.loop;
+        shownBytes[c] = v.bytes;
+        shownPeriod[c] = v.period;
+    }
+    if (restart) startVoices(restart);
+}
+
+// Each CIA tick's interrupt, before the guest's IRQ0 handler: the armed
+// voices whose tick this is.
+void Audio::tick()
+{
+    uint16_t armed = amiga_audio_armed, restart = 0;
+    if (!running || !armed) return;
+    uint32_t now = rt_irq0_runs;
+    for (uint16_t c = 0; c < FM_VOICES; ++c) {
+        if ((armed & (1u << c)) && (int32_t)(now - armedAt[c]) >= 0) {
+            restart |= DMAF_AUD0 << c;
+            ++amiga_audio_tick_restarts;
+        }
+    }
+    if (!restart) return;
+    amiga_audio_armed = armed & ~restart;
+    startVoices(restart);
+}
+
+extern "C" void amiga_audio_tick(void)
+{
+    Audio::tick();
 }
 
 extern "C" void amiga_audio_service(void)
