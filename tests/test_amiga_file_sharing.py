@@ -31,6 +31,10 @@ typedef const char *CONST_STRPTR;
 static BPTR files[MAX_FILES];
 static char file_paths[MAX_FILES][PATH_BYTES];
 static uint8_t file_stamped[MAX_FILES], file_modified[MAX_FILES];
+/* The read-ahead (file_buffer.c, 637e15d): a successful open starts its buffer. */
+struct file_buffer { int opens; };
+static struct file_buffer file_buffers[MAX_FILES];
+static void file_buffer_open(struct file_buffer *b) { ++b->opens; }
 /* One file "X": size, live handles (one exclusive at most), positions. */
 static int kickfs, opens, closes, live, exclusive, reject_open, size, sets;
 static long pos[64];
@@ -59,11 +63,12 @@ MAIN = r'''
 int main(void) {
     for (kickfs = 0; kickfs < 2; ++kickfs) {
         memset(files, 0, sizeof files);
+        memset(file_buffers, 0, sizeof file_buffers);
         live = exclusive = sets = 0;
         size = 9;
         file_stamped[0] = 1;
         assert(open_as("X", MODE_NEWFILE) == 0);
-        assert(files[0] && size == 0 && live == 1 && !exclusive);
+        assert(files[0] && size == 0 && live == 1 && !exclusive && file_buffers[0].opens == 1);
         assert(file_modified[0] == 1 && file_stamped[0] == 0);
         /* Attribute query opens the same file while the create handle is live. */
         assert(open_as("X", MODE_OLDFILE) == 1 && file_modified[1] == 0);
@@ -89,7 +94,9 @@ int main(void) {
         /* A reopen that fails leaves no handle. */
         reject_open = 1;
         assert(truncate_at(0) == -1 && !files[0] && live == 0);
+        int buffer_opens = file_buffers[0].opens;
         assert(open_as("X", MODE_NEWFILE) == -1 && !files[0] && live == 0);
+        assert(file_buffers[0].opens == buffer_opens);   /* no buffer for a failed open */
         reject_open = 0;
         file_stamped[0] = 1; file_modified[0] = 7;
         char longer[PATH_BYTES + 1];
