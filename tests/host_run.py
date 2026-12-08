@@ -283,7 +283,7 @@ SABOTAGE = {
     "irq-stack": "rt_irq_async runs the IRQ0 handler on the interrupted stack (private SS:SP not set, I4)",
     "irq-state": "rt_irq_async restores no state block after the handler (I4)",
     "irq-sentinel": "rt_irq_async expects another sentinel CS:IP than its frame holds (I4)",
-    "keyon": "rt_out8 counts no AdLib key-on edge (its addq dropped)",
+    "keyon": "rt_out8 counts no AdLib key-on edge (opl_keyon's addq dropped)",
     "sfx_start": "rt_hle_sfx_start records no effect id (its move.b dropped)",
     "pointer-ds": "rt_hle_pointer_tracked records no DGROUP (its move.w dropped)",
     "pointer-clamp": "the lead clamps x motion to +-C0h, not +-BFh (pointer.c rebuilt)",
@@ -485,9 +485,9 @@ class Host:
             a = self.syms["rt_irq_interrupt"]
             code = e.read(a, self.syms["rt_irq_abort"] - a)
             e.write(a + code.index(bytes.fromhex("20ee0001")), bytes.fromhex("4e71") * 8)
-        if sabotage == "keyon":  # addq.b #1,(a0,d7.w) -> nop; nop
-            a = self.syms["rt_out8"]
-            code = e.read(a, 0x100)
+        if sabotage == "keyon":  # addq.b #1,(a0,d7.w) -> nop; nop (rt_out8's edge: opl_keyon)
+            a = self.syms["opl_keyon"]
+            code = e.read(a, 0x10)
             e.write(a + code.index(bytes.fromhex("52307000")), bytes.fromhex("4e714e71"))
         if sabotage == "pointer-ds":  # move.w G_DS(a6),rt_pointer_ds -> nops
             a = self.syms["rt_hle_pointer_tracked"]
