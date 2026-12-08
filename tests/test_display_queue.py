@@ -149,6 +149,8 @@ static uint8_t shown[64000];
 static unsigned seed = 14, fielding, driving, spanning, display;
 static unsigned fields, raced, presents, owed, polls, framed_presents;
 static unsigned polled, poll_irq0, since_poll, poll_owed, deferred, blanked;
+/* inside a palette call (AX=1012h, a mode set): its pending rows show first (rt_palette_rows) */
+static unsigned palette_call, palette_presents;
 static unsigned rate = 3;           /* 1 in rate field points takes a field; 30: the game outpaces fields */
 static unsigned waiting, opened, capped, capped_polls, capped_waits, last_return; /* rt_frame_cap: polls return once per field */
 /* the frame boundary holds: a poll within the last second of IRQ0 */
@@ -183,11 +185,12 @@ void plat_present(const uint8_t *view, const struct plat_rect *r, int32_t n, con
 {
     assert(!display && !driving);   /* inside a display update or a driver call */
     if (framed()) {
-        if (since_poll) {
+        if (since_poll && !palette_call) {
             fprintf(stderr, "a frame published after the last poll was presented\n");
             exit(1);
         }
         ++framed_presents;
+        palette_presents += palette_call;
     }
     display = 1;
     for (int32_t k = 0; k < n; ++k)
@@ -201,6 +204,10 @@ void plat_present(const uint8_t *view, const struct plat_rect *r, int32_t n, con
 void plat_palette(const uint8_t *dac)
 {
     assert(!display);
+    if (rt_vram_top < rt_vram_bottom) {     /* a VGA shows them before its DAC changes */
+        fprintf(stderr, "a palette change with stored rows not presented\n");
+        exit(1);
+    }
     display = 1;
     maybe_field();
     display = 0;
@@ -212,7 +219,9 @@ static void video_bios(uint16_t ax)
     rt_r.cx = (uint16_t)next(56);
     rt_r.dx = 0;
     g_es = 0x1000;
+    palette_call = ax == 0x1012 || ax == 0x0013;
     rt_int10();
+    palette_call = 0;
 }
 /* A graphics driver call (possibly nested) as rt_vram_mark and rt_vdrv_return. */
 static void driver(unsigned depth)
@@ -305,10 +314,11 @@ int main(void)
             for (unsigned k = 0; k < 64000; ++k) assert(shown[k] == rd8(0xa0000 + k));
         }
     }
-    printf("fields %u, %u inside the main display path, presents %u (%u framed by %u polls, %u deferred), "
-           "%u capped polls (%u waited)\n",
-           fields, raced, presents, framed_presents, polls, deferred, capped_polls, capped_waits);
+    printf("fields %u, %u inside the main display path, presents %u (%u framed by %u polls, %u deferred, "
+           "%u before a palette), %u capped polls (%u waited)\n",
+           fields, raced, presents, framed_presents, polls, deferred, palette_presents, capped_polls, capped_waits);
     assert(raced > 1000 && presents > 1000 && framed_presents > 500 && presents - framed_presents > 1000);
+    assert(palette_presents > 0);       /* the palette rule is exercised */
     assert(deferred > 100);
     assert(capped_waits > 100);
     return 0;
@@ -370,6 +380,8 @@ if __name__ == '__main__':
                          ('if (rt_frame_cap) {\n        pace();', 'if (0) {\n        pace();'),
                          ('        --rt_irq_mask;\n', ''),
                          ('        ++rt_irq_mask;\n', ''),
-                         ('    frame_field = rt_fields;\n', '')]:
+                         ('    frame_field = rt_fields;\n', ''),
+                         # a palette change before the rows stored ahead of it (e24c11f)
+                         ('    if (rt_vram_top < rt_vram_bottom) {\n        present();\n    }\n}', '}')]:
             assert old in video
             run_video(video.replace(old, new, 1), False)
