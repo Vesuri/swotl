@@ -134,6 +134,17 @@ whdload.de archive. Sibling shape:
   palette after its pending rows (`e24c11f`, gates there; user checked on screen). Audits
   (validation scope): `make release`, `smoke-release`, `test-release-installer`,
   `test_whdload.py --mode run` and `--ocs`; `make github-release`'s `release-check`.
+- SWOTL 1.6 (08.12.2026, built from `bd08ebc`): `SWotL-1.6.lha` 584,007 bytes, SHA-256
+  `73a37ae71c3a666545b4ce99bbdeb3b2fab95ebd5ab1439e9cfb875487c074ea`; `SWotL-1.6-whdload.lha`
+  39,322 bytes, `b5e7c8c2f2b318c911a470c7e7a41f46de0b0cda29d0e79ce458e53976ae1d32`; exe
+  `76ae3f6be266a2d5a2da32348b8fc842b4b6d28370fdb2b3fd883027be0b6e0c` (1,460,776 bytes); slaves
+  `SWotL.slave` `bd74691257e51da12a9200444a73a87890536022fe80db5854c7347fd7661dfc`,
+  `SWotL512K.slave` `cdad92d12d7fe0ee52babe250eded69a1f87ed2883e4bde2f63bb168547ce8cd`; helper
+  `4ec68dfcb08b74c621638c735d3f373cf6ab6f36215c960df9e6813aa22c9ec1`. Code since 1.5: FM notes
+  on their tick (`b70b2b8`, gates there; user checked by ear); the shared translator
+  (`4c19b61`, identical generated output). Audits (validation scope): `make release`,
+  `smoke-release`, `test-release-installer`, `test_whdload.py --mode run` and `--ocs`; `make
+  github-release`'s `release-check`.
 
 ## Package layout (converged)
 
