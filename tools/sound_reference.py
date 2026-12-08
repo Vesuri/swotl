@@ -15,6 +15,9 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from translator.jobs import jobs  # noqa: E402  ($AMIGA_JOBS)
+
 REPO = Path(__file__).resolve().parent.parent
 RENDER = REPO / "build/tools/opl_render"
 OUT = REPO / "tmp/sound"
@@ -45,9 +48,9 @@ def main() -> int:
         return 1
     OUT.mkdir(parents=True, exist_ok=True)
     rows = {r["name"]: r for r in csv.DictReader(open(REPO / "reference/coverage.csv"))}
-    jobs = [("title", "", 150)] + [(n, rows[n]["keys"].replace(";", ","), 400) for n in FLIGHTS]
-    with ThreadPoolExecutor(len(jobs)) as pool:
-        for line in pool.map(lambda j: record(*j), jobs):
+    runs = [("title", "", 150)] + [(n, rows[n]["keys"].replace(";", ","), 400) for n in FLIGHTS]
+    with ThreadPoolExecutor(min(len(runs), jobs())) as pool:
+        for line in pool.map(lambda j: record(*j), runs):
             print(line)
     return 0
 

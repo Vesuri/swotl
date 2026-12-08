@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import x86_diff as X  # noqa: E402
 from translator import decode as D, interp as I  # noqa: E402
+from translator.jobs import jobs  # noqa: E402
 
 real_status, real_decode, real_execute = I.status, D.decode, I.execute
 
@@ -96,7 +97,9 @@ def plant(k: int) -> int:
 
 def main() -> int:
     missed = []
-    with ProcessPoolExecutor(min(len(SABOTAGE), os.cpu_count() or 1)) as pool:
+    # Within the project's job budget ($AMIGA_JOBS; translator/jobs.py); make runs
+    # this test in its own serial step (test-sabotage), not beside other jobs.
+    with ProcessPoolExecutor(min(len(SABOTAGE), jobs())) as pool:
         for (name, _t, _f, corpus), caught in zip(SABOTAGE, pool.map(plant, range(len(SABOTAGE)))):
             print(f"{name:28} {corpus:9} mismatches {caught}", flush=True)
             if not caught:

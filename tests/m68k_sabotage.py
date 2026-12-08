@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import m68k_blocks as B  # noqa: E402
 import m68k_diff as D  # noqa: E402
 from translator import emit as E, flags as F, lower as L, region as R, reuse as U, smc as S  # noqa: E402
+from translator.jobs import jobs  # noqa: E402
 
 real_run = L.Lowering.run
 real_helpers = D.HELPERS
@@ -879,7 +880,9 @@ def slow_first(k: int) -> tuple:
 def main() -> int:
     missed = []
     replayed = cases = 0
-    with ProcessPoolExecutor(min(len(SABOTAGE), os.cpu_count() or 1)) as pool:
+    # Within the project's job budget ($AMIGA_JOBS; translator/jobs.py); make runs
+    # this test in its own serial step (test-sabotage), not beside other jobs.
+    with ProcessPoolExecutor(min(len(SABOTAGE), jobs())) as pool:
         futures = {k: pool.submit(plant, k) for k in sorted(range(len(SABOTAGE)), key=slow_first)}
         for k, (name, _fn, corpus) in enumerate(SABOTAGE):
             bad, total, r, n = futures[k].result()
