@@ -23,7 +23,8 @@ root EXE + .OVL images (proved against DOSBox captures)
 
 | Path | Content | Git |
 |---|---|---|
-| `translator/` | decoder, IR, analyses, backend, coverage report | tracked |
+| `translator/` | decoder, IR, analyses, backend, coverage report (AmigaXDev's shared tree, `translator/VENDOR`) | tracked |
+| `port/` | SWOTL's facts for the shared translator | tracked |
 | `annotations/` | entries, indirect targets, switch tables, runtime names (with evidence), self-modified regions, HLE table, profile choices | tracked |
 | `build/gen/` | generated `.s`, hash header (translator + annotations + input image) | ignored: derived from game bytes |
 | `src/runtime/` | DOS/BIOS services, port/device models, overlay loader, interrupt delivery | tracked |

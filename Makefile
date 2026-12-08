@@ -211,7 +211,9 @@ ghidra:
 gen:
 	$(PYTHON) -m translator.gen
 
+# translator/ is AmigaXDev's shared tree (translator/VENDOR): a local edit fails here.
 gen-check:
+	PYTHONPATH='$(AMIGA_PYLIB)' $(PYTHON) -m amigaxdev.x86tr verify .
 	$(PYTHON) -m translator.check gen --regen
 
 lint:

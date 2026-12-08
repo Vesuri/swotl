@@ -136,7 +136,8 @@ if __name__ == '__main__':
                     raise AssertionError(name + ' plant escaped')
         real_forbidden = compute.forbidden
         with patch.object(compute, 'forbidden',
-                          lambda p, n: n in p.diagnostic_hooks or compute.effect(p, n)):
+                          lambda p, n, ports=False, device=False: n in p.diagnostic_hooks or
+                          compute.effect(p, n, device) and not (ports and compute.port_write(p, n))):
             try:
                 admission()
             except AssertionError:

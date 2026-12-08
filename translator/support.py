@@ -8,11 +8,11 @@ other register; the CCR is clobbered.
 
 from __future__ import annotations
 
-from .lower import LOADSEG, STATE_EQU
+from .lower import STATE_EQU, segment_equates
 
 
 def equates() -> str:
-    lines = [f"LOADSEG\tequ\t${LOADSEG:04x}"]
+    lines = segment_equates()
     lines += [f"{n}\tequ\t{v}" for n, v in STATE_EQU]
     return "\n".join(lines) + "\n"
 

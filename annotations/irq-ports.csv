@@ -1,0 +1,4 @@
+port,name,device,in,reason
+388,OPL index (rt_out8),1,,SPAZ's OPL writes (external-surface.md)
+389,OPL data (rt_out8),1,,
+20,PIC EOI,,,

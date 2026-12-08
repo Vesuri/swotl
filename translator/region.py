@@ -1,4 +1,4 @@
-"""R6 (speed-plan, D2): BP-stable components and their region guards.
+"""BP-stable components and their region guards.
 
 A component is the code reachable from the instruction after a BP write
 without crossing another one (a call continues at its return site). In its

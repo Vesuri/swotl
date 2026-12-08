@@ -425,8 +425,9 @@ def main():
         else:
             raise AssertionError(f'{name} plant escaped')
 
-    with patch.object(compute, 'forbidden', lambda p, n: n in p.diagnostic_hooks or
-                      n in getattr(p, 'diagnostic_reps', {}) or compute.effect(p, n)):
+    with patch.object(compute, 'forbidden', lambda p, n, ports=False, device=False: n in p.diagnostic_hooks or
+                      n in getattr(p, 'diagnostic_reps', {}) or
+                      compute.effect(p, n, device) and not (ports and compute.port_write(p, n))):
         caught('sync kinds ignored', admission)
     real = compute.validate
     with patch.object(compute, 'validate',

@@ -1,4 +1,4 @@
-"""Per-instruction semantic IR (docs/translator-design.md §IR).
+"""Per-instruction semantic IR.
 
 An instruction lifts to a list of `Op`s over temporaries `T(n, w)` (w in
 bits: 1, 8, 16, 32). Value arguments are temporaries or int constants

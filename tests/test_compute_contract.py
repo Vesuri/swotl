@@ -391,7 +391,7 @@ def main():
         else:
             raise AssertionError('kept body loop head escaped')
         original = compute.forbidden
-        compute.forbidden = lambda p, n: False
+        compute.forbidden = lambda p, n, ports=False, device=False: False
         try:
             check(compute.validate)
         except AssertionError:

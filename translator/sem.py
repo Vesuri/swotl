@@ -1,4 +1,8 @@
-"""Lift a decoded 8086 instruction to IR (translator/ir.py).
+"""Lift a decoded real-mode instruction to IR (translator/ir.py).
+
+The 8086 instruction set with the 80186 forms: `push imm`, `imul r16,r/m16,imm`
+(CF=OF = product not representable in 16 bits), shifts and rotates by an immediate count (masked to 5 bits; count 0 changes
+nothing), `enter size,level` (level masked to 5 bits) and `leave`.
 
 Real-mode semantics as executed by a 386 in real mode (the reference
 DOSBox-X cputype): shift and rotate counts masked to 5 bits, `push sp`
@@ -12,8 +16,13 @@ from __future__ import annotations
 
 from .decode import Far, Imm, Insn, Mem, Reg, Rel
 from .ir import Op, T
+from . import port
 
-STRING = ("movs", "cmps", "stos", "lods", "scas")
+# far CALL/JMP [m]: the segment word at linear base+offset+2 (port.VARIANTS
+# "far_pointer_unwrapped"); else at offset+2 mod 64 KiB, like LES/LDS.
+FAR_UNWRAPPED = port.variant("far_pointer_unwrapped")
+
+STRING = ("movs", "cmps", "stos", "lods", "scas", "outs")
 
 
 class LiftError(Exception):
@@ -81,8 +90,8 @@ class _B:
 
     def far_ptr(self, m: Mem, wrap: bool = True) -> tuple[T, T]:
         """Far pointer in memory. `wrap`: the segment word at offset+2 mod 64 KiB
-        (LES/LDS); else at linear base+offset+2 (far CALL/JMP [m]), as DOSBox-X
-        (x86-notes "Real-mode details")."""
+        (LES/LDS); else at linear base+offset+2, as DOSBox-X (x86-notes
+        "Real-mode details")."""
         seg, off = self.ea(m)
         lo = self.v("load", 16, seg, off)
         if wrap:
@@ -167,6 +176,12 @@ def lift(i: Insn) -> list[Op]:
         b.write(ops[0], r)
     elif op == "not":
         b.write(ops[0], b.v("not", w, b.read(ops[0])))
+    elif op == "imul" and len(ops) == 3:
+        x = b.read(ops[1])
+        y = ops[2].value
+        p = b.v("mul", 32, b.v("sext", 32, x), (y - 0x10000 if y & 0x8000 else y) & 0xFFFFFFFF)
+        b.e("put", ops[0].name, b.v("trunc", 16, p))
+        b.e("flags", "imul", 16, x, y, p)
     elif op in ("mul", "imul"):
         ext = "zext" if op == "mul" else "sext"
         x = b.get(acc)
@@ -209,10 +224,12 @@ def lift(i: Insn) -> list[Op]:
         b.e("fault", 0)
         b.at(end)
     elif op in ("rol", "ror", "rcl", "rcr", "shl", "shr", "sar"):
+        if isinstance(ops[1], Imm) and not ops[1].value & 0x1F:
+            return b.ops  # 186+: the count is masked to 5 bits; 0 changes nothing
         x = b.read(ops[0])
         end = None
         if isinstance(ops[1], Imm):
-            n = ops[1].value
+            n = ops[1].value & 0x1F
         else:
             n = b.v("and", 8, b.get("cl"), 0x1F)
             end = b.label()
@@ -246,6 +263,21 @@ def lift(i: Insn) -> list[Op]:
         b.push(b.read(ops[0]))
     elif op == "pop":
         b.write(ops[0], b.pop())
+    elif op == "enter":
+        size, level = ops[0].value, ops[1].value & 0x1F
+        bp = b.get("bp")
+        b.push(bp)
+        frame = b.get("sp")
+        for _ in range(1, level):
+            bp = b.v("sub", 16, bp, 2)
+            b.push(b.v("load", 16, b.get("ss"), bp))
+        if level:
+            b.push(frame)
+        b.e("put", "bp", frame)
+        b.e("put", "sp", b.v("sub", 16, b.get("sp"), size))
+    elif op == "leave":
+        b.e("put", "sp", b.get("bp"))
+        b.e("put", "bp", b.pop())
     elif op == "cbw":
         b.e("put", "ax", b.v("sext", 16, b.get("al")))
     elif op == "cwd":
@@ -324,7 +356,7 @@ def lift(i: Insn) -> list[Op]:
         if isinstance(ops[0], Far):
             seg, off = ops[0].seg, ops[0].off
         else:
-            seg, off = b.far_ptr(ops[0], wrap=False)
+            seg, off = b.far_ptr(ops[0], wrap=not FAR_UNWRAPPED)
         if op == "callf":
             b.push(b.get("cs"))
             b.push(i.next_ip)
@@ -367,7 +399,7 @@ def string(b: _B, i: Insn) -> None:
         b.at(top)
         b.e("br", b.v("eq", 1, b.get("cx"), 0), end)
     step = b.v("select", 16, b.v("flag", 1, "DF"), (-k) & 0xFFFF, k)
-    if op in ("movs", "cmps", "lods"):
+    if op in ("movs", "cmps", "lods", "outs"):
         si = b.get("si")
         x = b.v("load", w, b.get(src), si)
         b.e("put", "si", b.v("add", 16, si, step))
@@ -384,6 +416,8 @@ def string(b: _B, i: Insn) -> None:
         b.e("put", "di", b.v("add", 16, di, step))
     if op == "lods":
         b.e("put", "al" if w == 8 else "ax", x)
+    if op == "outs":
+        b.e("out", b.get("dx"), x)
     if i.rep:
         b.e("put", "cx", b.v("sub", 16, b.get("cx"), 1))
         if op in ("cmps", "scas"):

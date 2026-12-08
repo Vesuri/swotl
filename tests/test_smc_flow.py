@@ -3,6 +3,7 @@
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -30,6 +31,8 @@ class WalkFlags(unittest.TestCase):
         p.node_insn = insns.get
         p.dispatch, p.saves = set(), {}
         p.live_in, p.live_out = {}, {}
+        # no self-modified region continues at the fixture's return site
+        p.units = {"fixture": SimpleNamespace(smc_entries=set())}
         p.walk_preserves_flags = True
         p.liveness()
         self.assertEqual(p.live_in[call], {"CF"})

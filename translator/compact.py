@@ -1,7 +1,6 @@
 """Exact native word-mask compaction within one guest instruction.
 
-No register is known zero at entry (guest upper words are undefined,
-speed-plan R4); facts come from moveq, immediate moves and masks within the
+No register is known zero at entry (guest upper words are undefined); facts come from moveq, immediate moves and masks within the
 instruction. Unknown instructions, control flow and labels discard facts. A
 redundant mask still defines CCR: keep that definition with TST unless a
 later full CCR writer is reached before any possible reader.

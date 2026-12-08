@@ -1,4 +1,4 @@
-"""Guardrails G1 (generated files) and G2 (hand-written code), translation-lessons.md.
+"""Guardrails G1 (generated files) and G2 (hand-written code).
 
   python3 -m translator.check gen [--regen]   every build/gen file has a
       valid header whose inputs digest matches the current translator,
@@ -6,7 +6,9 @@
       (no hand edits); --regen also regenerates to a temporary directory and
       requires byte-identical output.
   python3 -m translator.check lint [paths]    no guest-address-named symbol
-      in hand-written code (default: src/, amiga/).
+      in hand-written code (default: the project's src and amiga directories), and in its C and C++
+      every pointer to a custom-chip or CIA register volatile (-O2 turns a blitter
+      wait on a non-volatile pointer into `bra.s .`).
 """
 
 from __future__ import annotations
@@ -21,7 +23,9 @@ from . import gen, image
 
 HAND = ("src", "amiga")
 SOURCES = {".c", ".cc", ".cpp", ".h", ".hpp", ".s", ".asm", ".i", ".inc"}
-MODULES = "|".join(re.escape(m.split(".")[0]) for m in image.M.SCOPE + image.M.OUT_OF_SCOPE)
+# The root's name stands in while the scope is empty.
+MODULES = "|".join(re.escape(m.split(".")[0])
+                   for m in dict.fromkeys(image.SCOPE + image.M.OUT_OF_SCOPE + [image.M.ROOT]))
 # Identifiers that name a guest address: generated-label style, IDA/Ghidra style,
 # seg_off pairs, or a module name followed by an offset.
 GUEST_NAME = re.compile(
@@ -29,6 +33,19 @@ GUEST_NAME = re.compile(
     r"|(?:sub|loc|fn|func|proc|lab|off|byte|word|dword|unk|code)_[0-9A-Fa-f]{4,6}"
     r"|\w*_[0-9A-Fa-f]{4}_[0-9A-Fa-f]{4}"
     rf"|(?i:(?:{MODULES})\w*?)_?(?:0x)?[0-9A-Fa-f]{{4,6}})\b")
+
+C_SOURCES = {".c", ".cc", ".cpp", ".h", ".hpp"}
+# A cast of a custom-chip ($DFFxxx) or CIA ($BFExxx, $BFDxxx) address to a pointer, and a
+# pointer to the NDK's register structures.
+HW_CAST = re.compile(r"\(([^()]*\*)\s*\)\s*\(?\s*0x(?:dff|bf[de])[0-9a-f]{3}\b", re.I)
+HW_STRUCT = re.compile(r"(?:\bvolatile\s+)?\bstruct\s+(?:Custom|CIA)\s*\*")
+
+
+def volatile_hw(line: str) -> list[str]:
+    bad = [m.group(0) for m in HW_CAST.finditer(line) if not re.search(r"\bvolatile\b", m.group(1))]
+    bad += [m.group(0) for m in HW_STRUCT.finditer(line) if not m.group(0).startswith("volatile")
+            and not re.search(r"\bvolatile\s+$", line[:m.start()])]
+    return bad
 
 
 def check_gen(regen: bool, out: Path = gen.OUT) -> list[str]:
@@ -39,7 +56,7 @@ def check_gen(regen: bool, out: Path = gen.OUT) -> list[str]:
     for f in files:
         data = f.read_bytes()
         lines = data.split(b"\n", 4)
-        if len(lines) < 5 or not lines[0].startswith(b"; swotl-gen"):
+        if len(lines) < 5 or not lines[0].startswith(b"; " + gen.VERSION.split()[0].encode()):
             bad.append(f"{f.name}: no generator header")
             continue
         module = lines[1].decode().removeprefix("; module ")
@@ -67,11 +84,17 @@ def lint(paths: list[Path]) -> list[str]:
     for root in paths:
         for f in sorted([root] if root.is_file() else root.rglob("*")):
             shown = f.relative_to(image.REPO) if f.is_relative_to(image.REPO) else f
-            if f.suffix.lower() not in SOURCES or "gen" in Path(shown).parts[:2]:
+            # generated code and the Amiga build's outputs (amiga/out, amiga/obj:
+            # listings of the generated program) are not hand-written
+            if f.suffix.lower() not in SOURCES or "gen" in Path(shown).parts[:2] or \
+                    Path(shown).parts[:2] in (("amiga", "out"), ("amiga", "obj")):
                 continue
             for k, line in enumerate(f.read_text(errors="replace").splitlines(), 1):
                 for m in GUEST_NAME.finditer(line):
                     bad.append(f"{shown}:{k}: guest-address name {m.group(0)}")
+                if f.suffix.lower() in C_SOURCES:
+                    for m in volatile_hw(line):
+                        bad.append(f"{shown}:{k}: hardware register pointer not volatile: {m}")
     return bad
 
 

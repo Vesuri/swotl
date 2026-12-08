@@ -1,4 +1,4 @@
-"""R13: within a run, an index formation in d7 or an a6-based segment base in
+"""Within a run, an index formation in d7 or an a6-based segment base in
 a0 that repeats the value the register already holds is dropped.
 
 Formations: `move.w #c,d7` or `move.w Rm,d7`, then `sub.w`/`subq.w`/`add.w`/
@@ -111,7 +111,7 @@ def reuse(outs: list[list[str]], resets: set[int]) -> int:
     return dropped
 
 
-# R14f: a formation that differs from the one d7 holds only in its constant is
+# A formation that differs from the one d7 holds only in its constant is
 # dropped; the accesses until d7 is next written take the difference in their
 # displacement. One guard per sign after the first formation proves no access
 # wraps at 64 KiB; when it fails, an exact copy of the lines runs out of line.
@@ -304,7 +304,7 @@ def rewrite(g: dict, pos: tuple, x: str) -> bool:
     return ok
 
 
-# BP as data (open-work 31): BP is held mirrored in d5 (D1). Within a run, a
+# BP as data: BP is held mirrored in d5. Within a run, a
 # mirror store `move.w X,d5` / `eori.w #$7fff,d5` leaves native BP in X; until
 # X is written, a native load `move.[wl] d5,Dn` / `eori.w #$7fff,Dn` becomes
 # `move.w X,Dn` (the same low word, N/Z and V/C) or, when X is Dn, `tst.w Dn`
@@ -369,7 +369,7 @@ def bp_native(outs: list[list[str]], resets: set[int]) -> tuple[int, int]:
     return loads, stores
 
 
-# R31: a run of PUSHes (POPs) steps SP once, in its first instruction, and the
+# A run of PUSHes (POPs) steps SP once, in its first instruction, and the
 # later stores (loads) take the remaining steps in their displacement. Only
 # that step can overflow d4.w (SP is mirrored), exactly when the run wraps
 # SS:0; then the instructions' own lines run out of line.

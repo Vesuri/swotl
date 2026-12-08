@@ -12,6 +12,14 @@ strings, D15 memory, D16 self-modified code, D10 sound at the end); speed-plan
 
 ### Components
 
+`translator/` is AmigaXDev's shared x86 translator (`docs/shared-x86-translator.md`
+there), pinned by `translator/VENDOR`; `make gen-check` runs `amigaxdev.x86tr verify .`,
+so a local edit fails. Never edit it here: a fix goes into AmigaXDev, then `python3 -m
+amigaxdev.x86tr sync . --from ../AmigaXDev --commit C`. SWOTL runs the second lineage
+(`port.VARIANTS["lineage_b"]`: `cfg`, `emit`, `gen`, `irq`, `lower`, `smc` from
+`translator/lineage_b/`). SWOTL's facts: `port/__init__.py`, `annotations/modules.csv`,
+`annotations/irq-ports.csv` and the older tables.
+
 | Module | Role |
 |---|---|
 | `translator/image.py` | proved root/overlay images (`tools/swotl_model.py`), annotations, run-time bytes of self-modified regions |

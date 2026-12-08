@@ -1,11 +1,11 @@
-"""Flag demand (D6): liveness of the six status flags and the per-instruction
+"""Flag demand: liveness of the six status flags and the per-instruction
 store/fuse plan the lowering follows.
 
 An instruction stores the flags it defines that are live after it. When the
 next instruction reads flags straight from the CCR (a fusing reader, not a
 block leader) and the setter's 68k CCR holds them with x86 meaning, the setter
 stores only what is live after the reader and the reader skips the load.
-Plain instructions may stand between the two (provenance, speed-plan R3b):
+Plain instructions may stand between the two (provenance):
 their 68k code keeps the CCR or moves the setter's result last, which leaves
 N and Z equal to SF and ZF.
 """
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 
+from . import lower as lower_mod
 from . import reglive, reuse
 from .decode import Reg
 from .ir import STATUS
@@ -24,7 +25,7 @@ ALL = frozenset(STATUS)
 FUSE_KIND = {"add": "add", "adc": "adc", "sub": "sub", "sbb": "sbb", "cmp": "cmp",
              "and": "logic", "or": "logic", "xor": "logic", "test": "logic", "inc": "inc",
              "dec": "dec", "neg": "neg", "shl": "shl", "shr": "shr", "sar": "sar"}
-# Provenance (R3b): setters whose SF and ZF are those of the value they leave in
+# Provenance: setters whose SF and ZF are those of the value they leave in
 # their destination; x86 instructions a CCR may be carried across (no flags, no
 # transfer); 68k instructions that leave the CCR unchanged.
 NZ_OPS = frozenset(FUSE_KIND) - {"cmp"}
@@ -51,8 +52,8 @@ def seq_lives(insns, live_end=ALL, program: bool = False) -> list[set]:
 
 def ccr_static(i) -> set:
     k = FUSE_KIND.get(i.op)
-    if k is None or k in ("shl", "shr", "sar") and not hasattr(i.operands[1], "value"):
-        return set()
+    if k is None or k in ("shl", "shr", "sar") and not getattr(i.operands[1], "value", 0) & 31:
+        return set()  # a CL count, or an immediate one masked to 0 (186+: no change)
     return CCR_OK[k]
 
 
@@ -98,7 +99,7 @@ def carry_ccr(lines, ccr: set, res, nz: set):
 
 
 def jump_chain(insns, k, leaders, ccr: set, program: bool) -> int:
-    """R14d: the last index of the conditional jumps from k + 1 on that each take
+    """The last index of the conditional jumps from k + 1 on that each take
     their flags from `ccr` (each falls through to the next, none a leader)."""
     m = k + 1
     while m + 1 < len(insns) and m + 1 not in leaders and insns[m].op == "jcc" \
@@ -109,22 +110,28 @@ def jump_chain(insns, k, leaders, ccr: set, program: bool) -> int:
 
 
 def plan(insns, lives, leaders, ctx_for, program: bool = False, fences=(),
-         taken=None) -> list[Lowering]:
+         taken=None, hooks=()) -> list[Lowering]:
     """Lower a run of instructions in fall-through order. `lives[k]`: live-out of
     insns[k]; `leaders`: indices that other control flow reaches; `ctx_for(k)`: a
     fresh Ctx for insns[k]; `fences`: indices with other code placed before them
-    (region guards), where no register value carries over (reuse, R13);
+    (region guards), where no register value carries over (reuse);
     `taken[k]`: live-in of a conditional jump's target (None: its live-out).
     Each lowering's `ccr_only`: flags live at its entry that only the CCR holds
-    (R14d, for the block differential)."""
+    (for the block differential). `hooks`: indices with code placed before them that
+    may reach the runtime (HLE and replay hooks), where no ES guard is held over, in
+    a lowering that holds them (lineage_b lower.ems_held)."""
     taken = taken or [None] * len(insns)
     contexts = [ctx_for(k) for k in range(len(insns))]
     dead_dx = reglive.dead_dx(insns, leaders, contexts)
+    held = lower_mod.ems_held(insns, set(leaders) | set(fences) | set(hooks), contexts) \
+        if hasattr(lower_mod, "ems_held") else None
     original_ctx_for = ctx_for
 
     def ctx_for(k):
         c = original_ctx_for(k)
         c.dead_dx = dead_dx[k]
+        if held is not None:
+            c.ems_held = held[k]
         return c
 
     def plain(m):
@@ -134,7 +141,7 @@ def plan(insns, lives, leaders, ctx_for, program: bool = False, fences=(),
         return i.op in PLAIN and not reads(i, program) and not writes(i)[1]
 
     def provenance(k, ccr_in, x_in):
-        """R3b: the setter insns[k] leaves its flags in the CCR across plain
+        """The setter insns[k] leaves its flags in the CCR across plain
         instructions to a fusing reader (carry_ccr); its lowering, or None."""
         i = insns[k]
         static, res = set(ccr_static(i)), result_reg(i)
@@ -189,14 +196,14 @@ def plan(insns, lives, leaders, ctx_for, program: bool = False, fences=(),
                 reader = ctx_for(k + 1)
                 reader.live, reader.need = set(lives[k + 1]), writes(nxt)[1] & set(lives[k + 1])
                 reader.x_in = True
-                # Prove the reader's real EA/source setup preserves incoming X (or keeps it, R28).
+                # Prove the reader's real EA/source setup preserves incoming X (or keeps it).
                 if lower(nxt, reader).stats["carry X reused"]:
                     lw = candidate
                     lw.stats["carry pair"] += 1
         if lw is None and nxt is not None and k + 1 not in leaders and fuse_reader(nxt):
             r = reads(nxt, program)
             if r and r <= ccr_static(i):
-                # R14d: through a chain of jumps that read the CCR, store what a
+                # Through a chain of jumps that read the CCR, store what a
                 # target or the chain's end needs (else as for the one reader)
                 for end in sorted({jump_chain(insns, k, leaders, ccr_static(i), program),
                                    k + 1}, reverse=True):
@@ -227,7 +234,7 @@ def plan(insns, lives, leaders, ctx_for, program: bool = False, fences=(),
             c.live, c.ccr_in, c.fuse = set(lives[k]), ccr_in, False
             c.need = may & set(lives[k])
             lw = lower(i, c)
-            if i.op != "jcc":       # R14b: a conditional jump passes its CCR on
+            if i.op != "jcc":       # A conditional jump passes its CCR on
                 lw.ccr = set()
             if k < chain["end"]:    # between a provenance setter and its reader
                 step = carry_ccr(lw.out, ccr_in, chain["res"], chain["nz"])

@@ -29,6 +29,7 @@ import argparse
 import csv
 import struct
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -254,7 +255,7 @@ def polls_match(trace: Path, recorded: int) -> bool:
         return True
     with (trace / "modules.csv").open() as f:
         loaded = {r["module"] for r in csv.DictReader(f) if int(r["loads"])}
-    absent = [m for m in emit.GRAPHICS_DRIVERS if m not in loaded]
+    absent = [m for m in emit.FRAME_DRIVERS if m not in loaded]
     lines = data.decode().splitlines(keepends=True)
     for n in range(1, 1 << len(absent)):     # each set of drivers the run never loaded
         drop = {m for k, m in enumerate(absent) if n >> k & 1}
@@ -293,6 +294,7 @@ SABOTAGE = {
     "ega-bit-mask": "the EGA model's function 0 ignores the bit mask (ega.c rebuilt)",
     "ega-latch": "EGA reads load no latches (ega.c rebuilt)",
     "ega-write-mode-1": "EGA write mode 1 runs as write mode 0 (ega.c rebuilt)",
+    "time-limit": "a 1 s CPU-time limit (the run must fail as a named time limit)",
 }
 # ega.c plants: (old, new) source replacements (planted_ega_elf)
 EGA_PLANTS = {
@@ -307,7 +309,7 @@ STRESS_SABOTAGE = {
 }
 # Plants a milestone other than --milestone exercises (the guest's first
 # hardware interrupt handler runs after m1b-logo).
-SABOTAGE_AT = {"missing-file": "c83-program-disk-prompt", "keyon": "m2-choose-side", "sfx_start": "c6-flight-keys", "pointer-ds": "c9-mouse-menu", "pointer-clamp": "c9-mouse-menu",
+SABOTAGE_AT = {"missing-file": "c83-program-disk-prompt", "time-limit": "m2-choose-side", "keyon": "m2-choose-side", "sfx_start": "c6-flight-keys", "pointer-ds": "c9-mouse-menu", "pointer-clamp": "c9-mouse-menu",
                "pointer-trunc": "c9-mouse-menu",
                "irq-stack": "m2-choose-side", "irq-state": "m2-choose-side", "irq-sentinel": "m2-choose-side",
                "irq-main": "m3-demo-flight", "irq-handler": "m2-choose-side",
@@ -445,6 +447,7 @@ class Host:
         # --music-skip checks the replacement
         e.write(self.syms["rt_music_skip"], bytes([music_skip]))
         self.sound_log = None
+        self.timed_out = False   # the run hit its CPU-time limit (set by run)
         self.sound_tick = 0
         self.sfx_captured = 0
         self.sfx_phase = None
@@ -1385,14 +1388,27 @@ class Host:
         self.e.reg_write(U.M68K["sr"], 0x2700)
         self.e.reg_write(U.M68K["a7"], STACK_TOP)
         self.halted = False
-        deadline = time.monotonic() + timeout
-        err = self.e.start(self.entry, 0xFFFFFFFF, timeout_us=timeout * 1_000_000)
+        # The limit counts this process's CPU time, not the wall clock: load from
+        # other projects must not fail a passing run (AmigaXDev 34e12cd). A
+        # watchdog thread stops the emulator; no instruction-count hook (2.5x).
+        self.timed_out = False
+        limit = time.process_time() + timeout
+        done = threading.Event()
+
+        def watchdog() -> None:
+            while not done.wait(0.25):
+                if time.process_time() >= limit:
+                    self.timed_out = True
+                    self.e.stop()
+                    return
+        dog = threading.Thread(target=watchdog, daemon=True)
+        dog.start()
+        err = self.e.start(self.entry, 0xFFFFFFFF)
         # stress mode: stops to arm or inject a tick (tests/irq_stress.py)
-        while not err and self.stress and (begin := self.stress.resume()) is not None:
-            left = deadline - time.monotonic()
-            if left <= 0:
-                break
-            err = self.e.start(begin, 0xFFFFFFFF, timeout_us=int(left * 1_000_000))
+        while not err and not self.timed_out and self.stress and (begin := self.stress.resume()) is not None:
+            err = self.e.start(begin, 0xFFFFFFFF)
+        done.set()
+        dog.join()
         if err:
             print(f"unicorn error {U.uc.uc_strerror(err).decode()} pc={self.r('pc'):x}")
             self.exit = -1
@@ -1744,7 +1760,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sound-log", type=Path)
     ap.add_argument("--milestone", default="m1-mode13h")
-    ap.add_argument("--timeout", type=int, default=600, help="seconds of emulation before failing")
+    ap.add_argument("--timeout", type=int, default=600, help="CPU seconds of emulation before failing")
     ap.add_argument("--amiga", type=Path, help="also check this A1200-model capture")
     ap.add_argument("--label", action="store_true", help="print the milestone's label and exit")
     ap.add_argument("--table", type=Path, help="milestone table (default reference/milestones.csv)")
@@ -1767,8 +1783,10 @@ def main(argv=None) -> int:
         missed = []
         plants = SABOTAGE if args.stress is None else STRESS_SABOTAGE
         for name, what in plants.items():
-            problems = check(SABOTAGE_AT.get(name, args.milestone), args.timeout, None, name,
-                             stress=args.stress)
+            problems = check(SABOTAGE_AT.get(name, args.milestone), 1 if name == "time-limit" else args.timeout,
+                             None, name, stress=args.stress)
+            if name == "time-limit" and not any(p.startswith("time limit:") for p in problems):
+                problems = []   # caught only as the named problem
             print(f"sabotage {name:5} ({what}): {len(problems)} problems")
             if not problems:
                 missed.append(name)
@@ -1949,6 +1967,8 @@ def check(milestone: str, timeout: int, amiga: Path | None, sabotage: str | None
             problems.append(str(error))
     if joystick and (h.u32(h.syms['joystick_index']) != len(joystick) or h.u32(h.syms['joystick_used'])):
         problems.append('unconsumed joystick recording')
+    if h.timed_out:
+        problems.append(f"time limit: {timeout} s CPU time reached")
     if h.irq_lost:
         problems.append(h.irq_lost)
     if h.stress:

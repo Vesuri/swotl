@@ -1,9 +1,13 @@
-"""Table-driven 8086 real-mode decoder (D13: own decoder, Capstone cross-check in tests).
+"""Table-driven real-mode decoder (its own; the tests cross-check it with Capstone).
 
-Scope: the 8086 instruction set as executed by a 286/386 in real mode. The
-classified SWOTL code uses no 186+ opcodes (no 0Fh, C0h/C1h, 68h/6Ah, C8h/C9h)
-and no ESC/WAIT/LOCK; those, the 60h–6Fh range, `pop cs`, `mov cs` and the
-undefined group aliases raise DecodeError, so they fail loudly.
+The 8086 instruction set with these 80186 forms: `push imm` (68h, 6Ah), `imul
+r16,r/m16,imm` (69h, 6Bh), shifts and rotates by an immediate count (C0h, C1h),
+`enter` (C8h), `leave` (C9h) and `outs` (6Eh, 6Fh), unless the port's CPU option is
+"8086" (CPU, from port.OPTIONS on first use): then they raise DecodeError too. The other
+186+ opcodes (0Fh,
+`pusha`/`popa`, `bound`, `ins`), the
+ESC/WAIT/LOCK prefixes, `pop cs`, `mov cs` and the undefined group aliases raise
+DecodeError, so they fail loudly.
 """
 
 from __future__ import annotations
@@ -48,6 +52,21 @@ class Imm:
 
 
 @dataclass(frozen=True)
+class RtImm:
+    """An immediate the program patches at run time (annotations/self-modifying.csv
+    kind `operand`), read from its code bytes when the instruction runs: `at` the 68k
+    effective address of its first byte (a word: the native word), `size` its bytes, `sx`
+    an imm8 sign-extended to `width`. Only the 68020 lowering sees it (emit.operand_insn)."""
+    width: int
+    at: str
+    size: int
+    sx: bool = False
+
+    def __str__(self) -> str:
+        return f"<run-time imm{self.size * 8} at {self.at}>"
+
+
+@dataclass(frozen=True)
 class Mem:
     width: int              # 8, 16, or 32 (far pointer)
     seg: str                # effective segment
@@ -55,6 +74,7 @@ class Mem:
     index: str | None
     disp: int               # 16-bit
     override: bool = False
+    disp_at: str | None = None  # a run-time displacement, the 68k address of its word
 
     def __str__(self) -> str:
         parts = [r for r in (self.base, self.index) if r]
@@ -102,7 +122,7 @@ class Insn:
 
     def __str__(self) -> str:
         name = f"j{self.cc}" if self.op == "jcc" else self.op
-        if self.op in ("movs", "cmps", "stos", "lods", "scas"):
+        if self.op in ("movs", "cmps", "stos", "lods", "scas", "outs"):
             name += "b" if self.width == 8 else "w"
         if self.rep:
             name = f"{self.rep} {name}"
@@ -144,6 +164,20 @@ def _modrm(r: _Reader, width: int, seg: str | None):
     return mod, reg, Mem(width, seg or default, base, index, disp, seg is not None)
 
 
+# The 80186 opcodes the decoder knows: push imm, imul imm, shifts by an immediate,
+# enter, leave, outs
+FORMS_186 = frozenset({0x68, 0x6A, 0x69, 0x6B, 0xC0, 0xC1, 0xC8, 0xC9, 0x6E, 0x6F})
+CPU: str | None = None      # "8086" or "8086+186"; None: the port's option
+
+
+def forms_186() -> bool:
+    global CPU
+    if CPU is None:
+        from . import port
+        CPU = port.OPTIONS["cpu"]
+    return CPU != "8086"
+
+
 def decode(code: bytes, ip: int, pos: int = 0) -> Insn:
     """Decode one instruction from code[pos:] at guest IP `ip`."""
     r = _Reader(code, pos)
@@ -161,9 +195,12 @@ def decode(code: bytes, ip: int, pos: int = 0) -> Insn:
         if r.pos - pos > 8:
             raise DecodeError("prefix run")
 
+    if b in FORMS_186 and not forms_186():
+        raise DecodeError(f"{b:02X}: an 80186 form under the 8086 CPU option")
+
     def mk(op, width=0, operands=(), cc=None):
         size = r.pos - pos
-        string = op in ("movs", "cmps", "stos", "lods", "scas")
+        string = op in ("movs", "cmps", "stos", "lods", "scas", "outs")
         rp = rep
         if rp and not string:
             raise DecodeError(f"rep prefix on {op}")
@@ -195,6 +232,12 @@ def decode(code: bytes, ip: int, pos: int = 0) -> Insn:
         return mk("inc" if b < 0x48 else "dec", 16, (gpr(b & 7, 16),))
     if 0x50 <= b < 0x60:
         return mk("push" if b < 0x58 else "pop", 16, (gpr(b & 7, 16),))
+    if b in (0x68, 0x6A):
+        return mk("push", 16, (Imm(r.u16() if b == 0x68 else r.s8() & 0xFFFF, 16),))
+    if b in (0x69, 0x6B):
+        _, reg, rm = _modrm(r, 16, seg)
+        imm = r.u16() if b == 0x69 else r.s8() & 0xFFFF
+        return mk("imul", 16, (gpr(reg, 16), rm, Imm(imm, 16)))
     if 0x70 <= b < 0x80:
         n = r.s8()
         return mk("jcc", 0, (rel(n),), CC[b & 15])
@@ -238,6 +281,8 @@ def decode(code: bytes, ip: int, pos: int = 0) -> Insn:
     if b in simple:
         op, w = simple[b]
         return mk(op, w)
+    if b in (0x6E, 0x6F):
+        return mk("outs", 8 if b == 0x6E else 16)
     if b in (0x9A, 0xEA):
         off = r.u16()
         return mk("callf" if b == 0x9A else "jmpf", 0, (Far(r.u16(), off),))
@@ -267,14 +312,20 @@ def decode(code: bytes, ip: int, pos: int = 0) -> Insn:
         if reg:
             raise DecodeError(f"{b:02X} /{reg}")
         return mk("mov", w, (rm, Imm(r.u8() if w == 8 else r.u16(), w)))
+    if b == 0xC8:
+        size = r.u16()
+        return mk("enter", 16, (Imm(size, 16), Imm(r.u8(), 8)))
+    if b == 0xC9:
+        return mk("leave", 16)
     if b == 0xCD:
         return mk("int", 0, (Imm(r.u8(), 8),))
-    if 0xD0 <= b <= 0xD3:
-        w = 8 if b in (0xD0, 0xD2) else 16
+    if 0xD0 <= b <= 0xD3 or b in (0xC0, 0xC1):
+        w = 8 if b in (0xC0, 0xD0, 0xD2) else 16
         _, reg, rm = _modrm(r, w, seg)
         if SHIFT[reg] is None:
             raise DecodeError("shift /6")
-        return mk(SHIFT[reg], w, (rm, Imm(1, 8) if b < 0xD2 else Reg("cl")))
+        count = Imm(r.u8(), 8) if b < 0xD0 else Imm(1, 8) if b < 0xD2 else Reg("cl")
+        return mk(SHIFT[reg], w, (rm, count))
     if b in (0xD4, 0xD5):
         return mk("aam" if b == 0xD4 else "aad", 8, (Imm(r.u8(), 8),))
     if 0xE0 <= b <= 0xE3:
