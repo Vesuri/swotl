@@ -110,6 +110,10 @@
 
  History:
  --------
+ version 1.6 (08.12.2026):
+ - the music keeps a steadier rhythm: notes start on the music's own
+   timer instead of the next screen refresh
+
  version 1.5 (04.12.2026):
  - a new screen no longer appears briefly in its own colours over the
    previous screen's picture
