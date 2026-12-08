@@ -28,6 +28,10 @@ AdLib FM (SPAZ), the only non-speaker audio the game has; RTSTANDY and SFXA
 - Guest code reaches the Amiga only as translator output. Never hand-port a
   guest routine to C or asm, never edit generated files, never fix output by
   hand: fix the translator or `annotations/` and regenerate.
+- `translator/` is AmigaXDev's shared x86 translator (`translator/VENDOR`): never edit or
+  commit it here. A translator fix goes into AmigaXDev, then `python3 -m amigaxdev.x86tr
+  sync . --from ../AmigaXDev --commit C`; `make gen-check` fails on a local edit. SWOTL's
+  facts are `port/` and `annotations/` (`docs/translator-design.md`).
 - Hand-written code is the runtime and platform layer only, named by surface
   item, never by guest address. Native replacement of a guest routine needs
   an HLE table entry with reason and oracle.
