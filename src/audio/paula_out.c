@@ -222,15 +222,17 @@ void po_field(const struct fm_voice *v, uint8_t lent, const uint8_t *keyon, cons
 /* At time t: each channel's newest due entry (a command whose vertical blank has come, a
  * restart whose time has; a command newer than a restart still waiting waits for it, and the
  * restart starts with the newest), its restarts in one DMA-off wait, then the steps due. */
-static void service(uint32_t t, uint32_t early)
+/* the lowest set bit of a channel's windows (live[]), the order the windows are looked at */
+typedef char po_nq_fits_first_window[NQ <= 5 ? 1 : -1];
+FM_ALIGNED static const uint8_t first_window[32] = {
+    0, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0, 4, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0
+};
+
+static __attribute__((noinline)) void scan(uint32_t t, uint32_t early)
 {
     uint16_t restart = 0, outgoing = 0, n;
-    uint8_t c, w;
+    uint8_t c, w, mm;
     uint32_t due;
-    /* nothing due: a compare (most ticks, steps and vertical blanks) */
-    if (!queued && (int32_t)(t + early - next_due) < 0) {
-        return;
-    }
     queued = 0;
     ++po_stats.scans;
     /* the next time anything is due, from the entries left queued and the steps: a command at
@@ -243,18 +245,17 @@ static void service(uint32_t t, uint32_t early)
         if (!m) {
             continue;           /* nothing queued: no window looked at */
         }
-        for (w = 0; w < NQ; ++w) {
-            struct entry *e = &q[w][c];
-            if ((m >> w & 1) && e->state == E_RESTART && (int32_t)(e->start - t) > (int32_t)early &&
+        for (mm = m; mm; mm &= (uint8_t)(mm - 1)) {
+            struct entry *e = &q[first_window[mm]][c];
+            if (e->state == E_RESTART && (int32_t)(e->start - t) > (int32_t)early &&
                 (!wait || (int32_t)(e->window - wait->window) < 0)) {
                 wait = e;
             }
         }
-        for (w = 0; w < NQ; ++w) {
-            struct entry *e = &q[w][c];
-            if (!(m >> w & 1)) {
-                continue;
-            }
+        for (mm = m; mm; mm &= (uint8_t)(mm - 1)) {
+            struct entry *e;
+            w = first_window[mm];
+            e = &q[w][c];
             if (wait && (int32_t)(e->window - wait->window) > 0) {
                 left |= (uint8_t)(1u << w);
                 continue;           /* newer than a restart still waiting: due with it, whose time counts */
@@ -334,7 +335,7 @@ static void service(uint32_t t, uint32_t early)
         }
         plat_paula_dma((uint16_t)(DMAF_SETCLR | restart));
     }
-    for (c = 0; c < FM_VOICES; ++c) {
+    for (c = 0; fm_steps && c < FM_VOICES; ++c) {
         const struct fm_voice *v = &pl[c].v;
         uint32_t k;
         if (!v->steps || !v->loop) {
@@ -358,6 +359,15 @@ static void service(uint32_t t, uint32_t early)
         }
     }
     next_due = due;
+}
+
+/* At time t, with a tick's `early`: nothing due a compare (most ticks, steps and vertical
+ * blanks), before the scan's registers are saved */
+static inline __attribute__((always_inline)) void service(uint32_t t, uint32_t early)
+{
+    if (queued || (int32_t)(t + early - next_due) >= 0) {
+        scan(t, early);
+    }
 }
 
 /* A restart due less than half a tick after this tick starts at it: the tick nearest its time,
