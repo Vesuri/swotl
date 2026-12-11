@@ -96,7 +96,13 @@ static const uint8_t op_off[9] = {0, 1, 2, 8, 9, 10, 16, 17, 18};
 #define MOD_STEP 4                  /* 0.75 dB quantization; keys retain 0.1875 dB units */
 #define MOD_SILENT 384               /* steps: 72 dB down, no modulation */
 #define MOD_HOLD 0                  /* do not hold a stale timbre */
-#define CACHE 64
+#if FM_LOOP_INDEX
+/* a slot per pool page: most loops are a page, and a loop evicted while its key recurs costs a
+ * render again (one game's chip-rate loops were half re-renders at 64 slots) */
+#define CACHE 256
+#else
+#define CACHE 64                    /* each lookup scans every slot */
+#endif
 #define LOOP_LOG 12                  /* longest period loop, 4096 bytes */
 #define RENDER_BUDGET FM_VOICES     /* every selected voice can follow its envelope */
 /* An additive channel (C0 bit 0) outputs both operators; its key's high word
@@ -172,11 +178,14 @@ static uint16_t first_free;         /* lowest free page, pool_pages if none */
 FM_ALIGNED static uint64_t cache_key[CACHE];
 FM_ALIGNED static uint32_t cache_used[CACHE];
 FM_ALIGNED static struct entry cache[CACHE];
+static uint16_t cache_n;           /* slots holding a key */
+static uint16_t hand;              /* the eviction scan's next slot */
+#define EVICT_AGE 250               /* fields idle (5 s): evicted without a full scan */
 #if FM_LOOP_INDEX
 /* the slots by key: a bucket's first slot, each slot's next in its bucket
  * (-1 none). A key is in one slot at most: a slot takes a key only on its miss. */
-#define BUCKETS 64
-FM_ALIGNED static int8_t bucket[BUCKETS], chain[CACHE];
+#define BUCKETS 256
+FM_ALIGNED static int16_t bucket[BUCKETS], chain[CACHE];
 #endif
 FM_ALIGNED static uint32_t stamp;
 /* per voice: the last command and what it was made from */
@@ -462,7 +471,7 @@ static void render_chip_rate(int8_t *dst, uint16_t bytes, const uint16_t *wm, co
     const int16_t *cw, const uint16_t *lo, const uint16_t *wc, const uint16_t *lc, uint32_t cc, uint32_t cm,
     uint8_t fb, uint8_t cnt, uint16_t r8)
 {
-    uint32_t steps = ((uint32_t)bytes * r8 + 4) >> 3, settle = ((uint32_t)FB_SETTLE * r8 + 4) >> 3;
+    uint32_t steps = ((uint32_t)bytes * r8 + 4) >> 3, settle = FB_SETTLE;
     uint32_t ic = cc / steps, rc = cc % steps, im = cm / steps, rm = cm % steps;
     uint32_t pc = 0, pm = 0, ec = 0, em = 0, k = 0, next, q, r;
     int16_t p1 = 0, p2 = 0, m, c;
@@ -793,6 +802,8 @@ void fm_init(int8_t *p, uint32_t bytes)
     for (i = 0; i < CACHE; ++i) {
         cache_key[i] = 0;
     }
+    cache_n = 0;
+    hand = 0;
 #if FM_LOOP_INDEX
     for (i = 0; i < BUCKETS; ++i) {
         bucket[i] = -1;
@@ -840,10 +851,10 @@ static int16_t loop_for(uint64_t key, uint16_t bytes, int render_ok)
     uint32_t oldest;
     int16_t slot = -1;
 #if FM_LOOP_INDEX
-    int8_t s, *link;
-    for (s = bucket[bucket_of(key)]; s >= 0; s = chain[(uint8_t)s]) {
-        if (cache_key[(uint8_t)s] == key) {
-            cache_used[(uint8_t)s] = stamp;
+    int16_t s, *link;
+    for (s = bucket[bucket_of(key)]; s >= 0; s = chain[s]) {
+        if (cache_key[s] == key) {
+            cache_used[s] = stamp;
             return s;
         }
     }
@@ -858,7 +869,7 @@ static int16_t loop_for(uint64_t key, uint16_t bytes, int render_ok)
     if (!render_ok) {
         return -1;
     }
-    for (i = 0; i < CACHE; ++i) {
+    for (i = 0; cache_n < CACHE && i < CACHE; ++i) {
         if (!cache_key[i]) {
             slot = (int16_t)i;
             break;
@@ -867,13 +878,20 @@ static int16_t loop_for(uint64_t key, uint16_t bytes, int render_ok)
     /* grid runs wholly below the first free page are held */
     p = fit_from((uint16_t)(first_free - first_free % pages), pool_pages, pages);
     while (p == NO_FIT || slot < 0) {
-        /* evict the least recently used loop no voice may still play */
+        /* evict a loop no voice may still play: from the hand, the first idle EVICT_AGE fields,
+         * else the least recently used (a full scan for the oldest per miss cost more than the
+         * hits it kept over this: renders within 0.1% on two traces) */
         k = CACHE;
         oldest = stamp - fm_keep;
-        for (i = 0; i < CACHE; ++i) {
+        for (n = 0; n < CACHE; ++n) {
+            i = hand;
+            hand = (uint16_t)((hand + 1) & (CACHE - 1));
             if (cache_used[i] < oldest && cache_key[i]) {
                 oldest = cache_used[i];
                 k = i;
+                if (stamp - oldest >= EVICT_AGE) {
+                    break;
+                }
             }
         }
         if (k == CACHE) {
@@ -888,11 +906,12 @@ static int16_t loop_for(uint64_t key, uint16_t bytes, int render_ok)
             first_free = a;
         }
 #if FM_LOOP_INDEX
-        for (link = &bucket[bucket_of(cache_key[k])]; *link != (int8_t)k; link = &chain[(uint8_t)*link]) {
+        for (link = &bucket[bucket_of(cache_key[k])]; *link != (int16_t)k; link = &chain[*link]) {
         }
         *link = chain[k];
 #endif
         cache_key[k] = 0;
+        --cache_n;
         if (slot < 0) {
             slot = (int16_t)k;
         }
@@ -910,9 +929,10 @@ static int16_t loop_for(uint64_t key, uint16_t bytes, int render_ok)
         }
     }
     cache_key[slot] = key;
+    ++cache_n;
 #if FM_LOOP_INDEX
     chain[slot] = bucket[bucket_of(key)];
-    bucket[bucket_of(key)] = (int8_t)slot;
+    bucket[bucket_of(key)] = (int16_t)slot;
 #endif
     cache_used[slot] = stamp;
     cache[slot].page = p;
