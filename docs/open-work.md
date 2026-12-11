@@ -81,12 +81,12 @@ speed work: [speed-plan.md](speed-plan.md).
     took 50 s (others 14–30 s) and WHDLoad's dump write failed (`DOS-Error #212`); the test
     passed (it judges the dump only). 18 repeats clean; 1.1 never checked for alerts. Open:
     reproduce (run time and `boot/result` errors detect it), 1.1 vs 1.2, make the test fail on it.
-48. Shared FM audio cost (user 2026-12-11: reduce the gap): flight 263.6 vs 255.6 ms a frame
-    with the old copy (+3.1% at AmigaXDev b3ab791, [sound-plan.md](sound-plan.md)). Flyby
-    (`ab_runs.py flyby`, 500 fields): audio 30.0k -> 34.6k cycle units a field; `fm_field` +
-    `channel_levels` 12.8k -> 15.7k, the paula_out backend (`scan` 3.3k at 1.18 scans a field,
-    `po_tick` 1.4k, `po_field` 1.5k, wait 0.8k) vs the old Audio.cpp's 1.6k. Fixes in
-    AmigaXDev, then resync and remeasure.
+48. Shared FM audio cost (user 2026-12-11: reduce the gap; +3.1% accepted and pushed): flight
+    262.4 vs 256.0 ms a frame with the old copy (+2.5% at AmigaXDev 2615173,
+    [sound-plan.md](sound-plan.md)). Flyby (`ab_runs.py flyby`, 500 fields): audio 30.0k ->
+    32.6k cycle units a field; `fm_field` + `channel_levels` 12.8k -> 15.7k, the paula_out
+    backend (`scan` 1.4k, `po_tick` 1.4k, `po_field` 1.5k, wait 0.7k, `po_vblank` 0.3k) vs the
+    old Audio.cpp's 1.6k. Further cuts come from AmigaXDev as drop-in updates: resync, remeasure.
 
 ## User report (A1200, 68060, 2026-10-29)
 

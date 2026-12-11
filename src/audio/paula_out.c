@@ -34,6 +34,7 @@ FM_ALIGNED static const int8_t *silence;
 static uint8_t delay, running;
 static uint16_t lines;
 FM_ALIGNED static uint32_t vfield;
+static uint8_t vslot;                   /* vfield % NQ: its window's slot in q[] (no 68k divide) */
 FM_ALIGNED static uint32_t base;      /* vfield * lines: this field's time */
 FM_ALIGNED static uint32_t lead;      /* (delay + 1) * lines: a field's commands' time ahead */
 FM_ALIGNED static uint32_t last_line;
@@ -118,6 +119,7 @@ void po_start(void)
 {
     uint8_t c, w;
     vfield = base = last_line = last_made = ticks = 0;
+    vslot = 0;
     for (c = 0; c < FM_VOICES; ++c) {
         paula[c].vol = 0;
         paula[c].lc = silence;
@@ -403,6 +405,64 @@ static __attribute__((noinline)) void scan(uint32_t t, uint32_t early)
     next_due = due;
 }
 
+/* A vertical blank with no restart queued and steps off: each channel's command of this field
+ * taken as scan takes it (its window is vfield's; the later windows', the delay's, are ahead),
+ * a channel with anything else due left to scan */
+static __attribute__((noinline)) void vblank_commands(void)
+{
+    uint8_t c, cur = (uint8_t)(1u << vslot), d, w;
+    for (c = 0; c < FM_VOICES; ++c) {
+        uint8_t m = live[c];
+        if (m & cur) {
+            if (q[vslot][c].window != vfield) {
+                scan(base, 0);
+                return;
+            }
+            m &= (uint8_t)~cur;
+        }
+        for (d = 1, w = vslot; m && d <= delay; ++d) {
+            w = (uint8_t)(w + 1 < NQ ? w + 1 : 0);
+            if (m >> w & 1) {
+                if ((int32_t)(q[w][c].window - vfield) <= 0) {
+                    scan(base, 0);
+                    return;
+                }
+                m &= (uint8_t)~(1u << w);
+            }
+        }
+        if (m) {
+            scan(base, 0);      /* an older window as well: scan's order */
+            return;
+        }
+    }
+    queued = 0;
+    ++po_stats.scans;
+    for (c = 0; c < FM_VOICES; ++c) {
+        struct entry *e;
+        const struct fm_voice *v;
+        if (!(live[c] & cur)) {
+            continue;
+        }
+        e = &q[vslot][c];
+        live[c] &= (uint8_t)~cur;
+        copy_voice(&pl[c].v, &e->v);
+        pl[c].k = 0;
+        v = &pl[c].v;
+        if (!v->loop) {
+            volume(c, 0);   /* silence: the loop plays on, unheard */
+        } else {
+            show(c, v->loop, v->bytes);
+            if (v->period != pl[c].period) {
+                paula[c].per = v->period;
+                pl[c].period = v->period;
+            }
+            volume(c, v->volume);
+        }
+        e->state = E_NONE;
+    }
+    next_due = base + 0x40000000u;
+}
+
 /* At time t, with a tick's `early`: nothing due a compare (most ticks, steps and vertical
  * blanks), before the scan's registers are saved */
 static inline __attribute__((always_inline)) void service(uint32_t t, uint32_t early)
@@ -457,6 +517,7 @@ void po_vblank(void)
 {
     uint32_t i, ahead;
     ++vfield;
+    vslot = (uint8_t)(vslot + 1 < NQ ? vslot + 1 : 0);
     base += lines;
     last_line = 0;
     /* a tick more than half a field into this field before its vertical blank is a field ahead
@@ -472,10 +533,12 @@ void po_vblank(void)
     }
     if (running) {
         ++po_stats.fields;
-        if (live[0] | live[1] | live[2] | live[3]) {
-            scan(base, 0);    /* the commands of this vertical blank: not in next_due */
-        } else {
+        if (!(live[0] | live[1] | live[2] | live[3])) {
             service(base, 0);
+        } else if (!fm_steps && !(restarts[0] | restarts[1] | restarts[2] | restarts[3])) {
+            vblank_commands();  /* the commands of this vertical blank: not in next_due */
+        } else {
+            scan(base, 0);
         }
     }
 }

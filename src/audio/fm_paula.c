@@ -596,6 +596,7 @@ FM_ALIGNED static uint16_t kit_bytes[FM_DRUM_KIT_MAX];
 FM_ALIGNED static uint8_t kit_drum[FM_DRUM_KIT_MAX];
 static uint16_t kit_n;
 FM_ALIGNED uint32_t fm_drum_misses;
+FM_ALIGNED uint32_t fm_drum_renders;
 
 static uint8_t op_ch(uint8_t o) { return o >> 1; }
 static uint8_t op_reg(uint8_t o) { return (uint8_t)(op_off[o >> 1] + 3 * (o & 1)); }
@@ -795,6 +796,7 @@ void fm_init(int8_t *p, uint32_t bytes)
     drum.mask = drum.fields = drum.hit = 0;
     kit_n = 0;
     fm_drum_misses = 0;
+    fm_drum_renders = 0;
     fm_renders = 0;
 #if FM_FIELD_LFO
     chip_time = 0;
@@ -1372,6 +1374,7 @@ static const int8_t *drum_sample(const uint8_t *opl, uint8_t b, uint16_t *bytes,
         len = drum_render(0, DRUM_MAX, 0, b);
         drum_one = b;
         ++fm_drum_misses;
+        ++fm_drum_renders;
         s = loop_for(*key, (uint16_t)(len + DRUM_PAD), 1);
         if (s >= 0) drum_bytes[s] = (uint16_t)(len + DRUM_PAD);
     }

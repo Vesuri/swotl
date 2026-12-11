@@ -91,7 +91,8 @@ extern uint16_t fm_layers[FM_SOURCES];
  * C6h. A build-time tool (tools/fm-drum-kit) collects a game's drum sounds from OPL traces
  * of its songs into a table. fm_drum_kit renders the table's samples into `store` (Chip RAM on
  * the Amiga), after each fm_init: they are played from there for good, a drum sound missing
- * from it rendered at its first strike (fm_drum_misses). Returns the sounds kept: fewer than n
+ * from it played as the kit's sound of the same drum (fm_drum_misses), or rendered at its first
+ * strike when the kit has none of that drum (fm_drum_renders too). Returns the sounds kept: fewer than n
  * if `bytes` runs out or more than FM_DRUM_KIT_MAX are given. */
 #define FM_DRUM_REGS 38
 #define FM_DRUM_KIT_MAX 64
@@ -104,8 +105,10 @@ uint16_t fm_drum_kit(const struct fm_drum_patch *kit, uint16_t n, int8_t *store,
 uint16_t fm_drum_bytes(const struct fm_drum_patch *p);
 /* Drum sound `drum` as registers `opl` (256 bytes) hold it (the build-time tool). */
 void fm_drum_patch_of(const uint8_t *opl, uint8_t drum, struct fm_drum_patch *p);
-/* Drum sounds rendered at a strike since fm_init: not in the kit. */
+/* Strikes of drum sounds not in the kit since fm_init; of those, the renders at a strike (the
+ * kit has none of that drum: a slow 68020's field task stalls). */
 extern uint32_t fm_drum_misses;
+extern uint32_t fm_drum_renders;
 #ifdef FM_DRUM_RECORD
 /* Host builds only: called with each drum sound a strike plays (the build-time tool). */
 void fm_drum_record(const uint8_t *opl, uint8_t drum, uint64_t key);
