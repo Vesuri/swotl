@@ -11,7 +11,6 @@ struct entry {
     struct fm_voice v;
     uint32_t window;                /* the vertical blank it takes effect at */
     uint32_t start;                 /* a restart's time */
-    uint32_t made;                  /* the field (vertical blanks) it was made in */
     uint8_t state, lent, timed;
 };
 
@@ -39,6 +38,7 @@ FM_ALIGNED static uint32_t ring_runs[PO_RING];
 FM_ALIGNED static uint32_t ring_time[PO_RING];
 static uint8_t last_keyon[FM_SOURCES];
 FM_ALIGNED static uint32_t lent_until[FM_VOICES];
+FM_ALIGNED static uint8_t live[FM_VOICES];    /* a channel's queued windows (bit w: q[w][c] not E_NONE) */
 FM_ALIGNED static struct entry q[NQ][FM_VOICES];
 FM_ALIGNED static struct play pl[FM_VOICES];
 FM_ALIGNED struct po_stats po_stats;
@@ -104,6 +104,7 @@ void po_start(void)
         pl[c].period = PO_PERIOD_FLOOR;
         pl[c].vol = 0;
         pl[c].k = 0;
+        live[c] = 0;
         lent_until[c] = 0;
         for (w = 0; w < NQ; ++w) {
             q[w][c].state = E_NONE;
@@ -155,29 +156,43 @@ void po_field(const struct fm_voice *v, uint8_t lent, const uint8_t *keyon, cons
         struct entry *e = &q[w % NQ][c];
         if (lent >> c & 1) {
             struct entry *n = &q[(vfield + 1) % NQ][c];
+            uint8_t k;
+            /* the FM commands queued before it never play on the voice a sample's */
+            for (k = 0; k < NQ; ++k) {
+                if (!q[k][c].lent) {
+                    q[k][c].state = E_NONE;
+                    live[c] &= (uint8_t)~(1u << k);
+                }
+            }
             if (delay) {
                 e->state = E_NONE;
+                live[c] &= (uint8_t)~(1u << (w % NQ));
             }
             n->v = v[c];
             n->window = vfield + 1;
             n->start = n->window * lines;
-            n->made = vfield;
             n->lent = 1;
             n->timed = 0;
             n->state = v[c].restart && v[c].loop ? E_RESTART : E_CMD;
+            live[c] |= (uint8_t)(1u << ((vfield + 1) % NQ));
             lent_until[c] = vfield + 1;
             if ((int32_t)(n->start - next_due) < 0) {
                 next_due = n->start;
             }
             continue;
         }
+        if ((int32_t)(vfield - lent_until[c]) < 0) {
+            e->state = E_NONE;  /* a second field task in the field it was lent in */
+            live[c] &= (uint8_t)~(1u << (w % NQ));
+            continue;
+        }
         e->v = v[c];
         e->window = w;
         e->start = w * lines;
-        e->made = vfield;
         e->lent = 0;
         e->timed = 0;
         e->state = E_CMD;
+        live[c] |= (uint8_t)(1u << (w % NQ));
         if (v[c].restart && v[c].loop) {
             int8_t ch = v[c].channel;
             uint32_t t;
@@ -224,23 +239,24 @@ static void service(uint32_t t, uint32_t early)
     due = t + 0x40000000u;
     for (c = 0; c < FM_VOICES; ++c) {
         struct entry *best = 0, *wait = 0;
-        uint8_t again = 0;
+        uint8_t again = 0, m = live[c], left = 0;
+        if (!m) {
+            continue;           /* nothing queued: no window looked at */
+        }
         for (w = 0; w < NQ; ++w) {
             struct entry *e = &q[w][c];
-            if (e->state != E_NONE && !e->lent && (int32_t)(e->made - lent_until[c]) < 0) {
-                e->state = E_NONE;  /* made while the voice was a sample's */
-            }
-            if (e->state == E_RESTART && (int32_t)(e->start - t) > (int32_t)early &&
+            if ((m >> w & 1) && e->state == E_RESTART && (int32_t)(e->start - t) > (int32_t)early &&
                 (!wait || (int32_t)(e->window - wait->window) < 0)) {
                 wait = e;
             }
         }
         for (w = 0; w < NQ; ++w) {
             struct entry *e = &q[w][c];
-            if (e->state == E_NONE) {
+            if (!(m >> w & 1)) {
                 continue;
             }
             if (wait && (int32_t)(e->window - wait->window) > 0) {
+                left |= (uint8_t)(1u << w);
                 continue;           /* newer than a restart still waiting: due with it, whose time counts */
             }
             if (e->state == E_RESTART ? (int32_t)(e->start - t) > (int32_t)early :
@@ -248,6 +264,7 @@ static void service(uint32_t t, uint32_t early)
                 if ((int32_t)(e->start - due) < 0) {
                     due = e->start;
                 }
+                left |= (uint8_t)(1u << w);
                 continue;
             }
             if (!best || (int32_t)(e->window - best->window) > 0) {
@@ -261,6 +278,7 @@ static void service(uint32_t t, uint32_t early)
                 e->state = E_NONE;
             }
         }
+        live[c] = left;         /* the due ones are taken or dropped below */
         if (!best) {
             continue;
         }
