@@ -104,16 +104,17 @@ build/tools/opl_render: tools/opl_render.cpp
 	c++ -O2 -std=c++17 -Itools/vendor/dosbox-x/src/hardware -o $@ $< \
 		tools/vendor/dosbox-x/src/hardware/nukedopl.cpp
 
-build/tools/fm_check: tools/fm_check.cpp src/platform/amiga/fm_paula.c src/platform/amiga/fm_paula.h
-	mkdir -p build/tools
-	cc -O2 -std=c99 -Wall -Wextra -Werror -c -o build/tools/fm_paula.o src/platform/amiga/fm_paula.c
-	c++ -O2 -std=c++17 -Isrc/platform/amiga -Itools/vendor/dosbox-x/src/hardware -o $@ $< \
-		build/tools/fm_paula.o tools/vendor/dosbox-x/src/hardware/nukedopl.cpp
+# AmigaXDev's shared DOS audio (src/audio/VENDOR), SWOTL's port_config.h in src/platform/amiga.
+AUDIO_FM = src/audio/fm_paula.c src/audio/fm_paula.h src/platform/amiga/port_config.h
+AUDIO_INC = -Isrc/platform/amiga -Isrc/audio
+# The shared checker (AmigaXDev tools/fm-check): each voice against the channels it plays.
+AMIGA_DOSRT ?= $(HOME)/.local/share/amiga/dos-runtime
+FM_CHECK = bash $(AMIGA_DOSRT)/tools/fm-check -c src/platform/amiga -a src/audio -k tools/vendor/dosbox-x/src/hardware
 
-build/tools/fm_effect_check: tools/fm_effect_check.cpp src/platform/amiga/fm_paula.c src/platform/amiga/fm_paula.h
+build/tools/fm_effect_check: tools/fm_effect_check.cpp $(AUDIO_FM)
 	mkdir -p build/tools
-	cc -O2 -std=c99 -Wall -Wextra -Werror -c -o build/tools/fm_effect_paula.o src/platform/amiga/fm_paula.c
-	c++ -O2 -std=c++17 -Wall -Isrc/platform/amiga -Itools/vendor/dosbox-x/src/hardware -o $@ $< \
+	cc -O2 -std=c99 -Wall -Wextra -Werror $(AUDIO_INC) -c -o build/tools/fm_effect_paula.o src/audio/fm_paula.c
+	c++ -O2 -std=c++17 -Wall $(AUDIO_INC) -Itools/vendor/dosbox-x/src/hardware -o $@ $< \
 		build/tools/fm_effect_paula.o tools/vendor/dosbox-x/src/hardware/nukedopl.cpp
 
 sound-reference: check-ref build/tools/opl_render
@@ -124,41 +125,19 @@ sound-reference: check-ref build/tools/opl_render
 # rendered for listening.
 FM_RUNS = c6-flight-keys c12-b17-bombing c13-me262-gunnery
 FM_OPL = tmp/pc-runs/sound-$(1)/trace/opl.csv
-sound-fm: build/tools/fm_check
+sound-fm:
 	mkdir -p tmp/sound
-	-for r in title $(FM_RUNS); do build/tools/fm_check $(call FM_OPL,$$r) tmp/sound/$$r-paula.wav; done
-t-fm: build/tools/fm_check
+	-for r in title $(FM_RUNS); do $(FM_CHECK) $(call FM_OPL,$$r) tmp/sound/$$r-paula.wav; done
+t-fm:
 	$(call RUN,fm-paula,mkdir -p tmp/sound && for r in $(FM_RUNS); do \
-		build/tools/fm_check $(call FM_OPL,$$r) tmp/sound/$$r-paula.wav || exit 1; done)
-# Isolated audio changes: original-derived sound checks and their plants.
+		$(FM_CHECK) $(call FM_OPL,$$r) tmp/sound/$$r-paula.wav || exit 1; done)
+# Isolated audio changes: original-derived sound checks and their plants. The re-hoster's
+# own unit tests (render, phase, envelope, allocation, cache, quality) are AmigaXDev's
+# (scripts/test_fm_oracles.py) since the shared audio (src/audio/VENDOR).
 .PHONY: gates-audio
 gates-audio:
-	@$(MAKE) -s -k -j$(JOBS) t-fm t-fm-quality t-fm-render t-fm-envelope t-fm-allocation t-fm-cache t-fm-phase t-tfh t-audio t-sfx-capture t-fm-effect t-fm-effect-asm t-sfx-play t-sab-fm t-sab-fm-quality t-sab-fm-render t-sab-fm-envelope t-sab-fm-allocation t-sab-fm-cache t-sab-fm-phase t-sab-tfh t-sab-audio t-sab-sfx-capture t-sab-fm-effect t-sab-fm-effect-asm t-sab-sfx-play
+	@$(MAKE) -s -k -j$(JOBS) t-fm t-tfh t-audio t-sfx-capture t-fm-effect t-fm-effect-asm t-sfx-play t-sab-fm t-sab-tfh t-sab-audio t-sab-sfx-capture t-sab-fm-effect t-sab-fm-effect-asm t-sab-sfx-play
 
-t-fm-quality:
-	$(call RUN,fm-quality,$(PYTHON) tests/test_fm_quality.py)
-t-fm-render:
-	$(call RUN,fm-render,$(PYTHON) tests/test_fm_render.py)
-t-sab-fm-render:
-	$(call RUN,sabotage-fm-render,$(PYTHON) tests/test_fm_render.py --sabotage)
-t-fm-phase:
-	$(call RUN,fm-phase,$(PYTHON) tests/test_fm_phase.py)
-t-sab-fm-phase:
-	$(call RUN,sabotage-fm-phase,$(PYTHON) tests/test_fm_phase.py --sabotage)
-t-fm-cache:
-	$(call RUN,fm-cache,$(PYTHON) tests/test_fm_cache.py)
-t-sab-fm-cache:
-	$(call RUN,sabotage-fm-cache,$(PYTHON) tests/test_fm_cache.py --sabotage)
-t-fm-allocation:
-	$(call RUN,fm-allocation,$(PYTHON) tests/test_fm_allocation.py)
-t-sab-fm-allocation:
-	$(call RUN,sabotage-fm-allocation,$(PYTHON) tests/test_fm_allocation.py --sabotage)
-t-fm-envelope:
-	$(call RUN,fm-envelope,$(PYTHON) tests/test_fm_envelope.py)
-t-sab-fm-envelope:
-	$(call RUN,sabotage-fm-envelope,$(PYTHON) tests/test_fm_envelope.py --sabotage)
-t-sab-fm-quality:
-	$(call RUN,sabotage-fm-quality,$(PYTHON) tests/test_fm_quality.py --sabotage)
 # Prerendered effects (sound-plan R2) on t-sfx-capture's capture; WAVs in tmp/sfx-wav.
 t-fm-effect: build/tools/fm_effect_check t-sfx-capture
 	$(call RUN,fm-effect,mkdir -p tmp/sfx-wav && build/tools/fm_effect_check tmp/sfx-capture.csv tmp/sfx-wav)
@@ -170,16 +149,16 @@ t-fm-effect-asm: t-sfx-capture
 	$(call RUN,fm-effect-asm,. amiga/env.sh && $(PYTHON) tests/test_fm_effect_asm.py)
 t-sab-fm-effect-asm: t-sfx-capture
 	$(call RUN,sabotage-fm-effect-asm,. amiga/env.sh && $(PYTHON) tests/test_fm_effect_asm.py --sabotage)
-t-sab-fm: build/tools/fm_check
+t-sab-fm:
 	$(call RUN,sabotage-fm-paula,for s in pitch level; do \
-		! build/tools/fm_check $(call FM_OPL,c6-flight-keys) tmp/test/fm-sabotage.wav --sabotage $$s || exit 1; done)
+		! $(FM_CHECK) $(call FM_OPL,c6-flight-keys) tmp/test/fm-sabotage.wav --sabotage $$s || exit 1; done)
 
 TFH_RSC ?= tmp/tfh/TheirFinestHour&Missions/data/sfx.rsc
-build/tools/tfh_render: tools/tfh_render.cpp src/platform/amiga/tfh_paula.c src/platform/amiga/tfh_paula.h src/platform/amiga/fm_paula.c src/platform/amiga/fm_paula.h
+build/tools/tfh_render: tools/tfh_render.cpp src/platform/amiga/tfh_paula.c src/platform/amiga/tfh_paula.h $(AUDIO_FM)
 	mkdir -p build/tools
-	cc -O2 -std=c99 -Wall -Wextra -Werror -c -o build/tools/tfh_render_fm.o src/platform/amiga/fm_paula.c
-	cc -O2 -std=c99 -Wall -Wextra -Werror -c -o build/tools/tfh_paula.o src/platform/amiga/tfh_paula.c
-	c++ -O2 -std=c++17 -Wall -Wextra -Werror -Isrc/platform/amiga -o $@ $< build/tools/tfh_render_fm.o build/tools/tfh_paula.o
+	cc -O2 -std=c99 -Wall -Wextra -Werror $(AUDIO_INC) -c -o build/tools/tfh_render_fm.o src/audio/fm_paula.c
+	cc -O2 -std=c99 -Wall -Wextra -Werror $(AUDIO_INC) -c -o build/tools/tfh_paula.o src/platform/amiga/tfh_paula.c
+	c++ -O2 -std=c++17 -Wall -Wextra -Werror $(AUDIO_INC) -o $@ $< build/tools/tfh_render_fm.o build/tools/tfh_paula.o
 sound-tfh: host build/tools/tfh_render
 	mkdir -p tmp/sound
 	for r in $(FM_RUNS); do $(PYTHON) tests/host_run.py --table reference/coverage.csv --milestone $$r --timeout 2400 --sound-log tmp/sound/$$r-tfh.csv && build/tools/tfh_render tmp/sound/$$r-tfh.csv "$(TFH_RSC)" tmp/sound/$$r-tfh.wav || exit 1; done
@@ -211,9 +190,10 @@ ghidra:
 gen:
 	$(PYTHON) -m translator.gen
 
-# translator/ is AmigaXDev's shared tree (translator/VENDOR): a local edit fails here.
+# translator/ and src/audio/ are AmigaXDev's shared trees (VENDOR): a local edit fails here.
 gen-check:
 	PYTHONPATH='$(AMIGA_PYLIB)' $(PYTHON) -m amigaxdev.x86tr verify .
+	PYTHONPATH='$(AMIGA_PYLIB)' $(PYTHON) -m amigaxdev.dosaudio verify .
 	$(PYTHON) -m translator.check gen --regen
 
 lint:
@@ -227,7 +207,7 @@ test-x86:
 
 # t-sab-x86 and t-sab-m68k run their own worker pools ($AMIGA_JOBS): each alone, after the rest.
 test-sabotage: host
-	@s=0; $(MAKE) -s -k -j$(JOBS) t-sab-ems t-sab-rasterize t-sab-edge-submit t-sab-terrain-select t-sab-terrain-polygons t-sab-ground-vertices t-sab-opl-delay t-sab-ega-convert t-sab-ega-model t-sab-irq-footprint t-sab-priority-search t-sab-line-pixels t-sab-sprite-packet t-sab-replay-run-isolation t-sab-amiga-file-sharing t-sab-compute-reentry t-sab-scenery t-sab-compute-multi-endpoint t-sab-compute-code-writes t-sab-point-projection t-sab-point-normalise t-sab-polygon-classify t-sab-compute-endpoint t-sab-point-transform t-sab-compute-contract t-sab-compute-loops t-sab-compute-u8 t-sab-far-return-protocol t-sab-jump-fusion t-sab-block-boundary t-sab-host t-sab-irq-stress t-sab-carry-entries t-sab-align t-sab-next-branch t-sab-amiga-input t-sab-display-queue t-sab-display-palette t-sab-file-dates t-sab-cell-cache t-sab-replay-hooks t-sab-replay-events t-sab-host-replay-visits t-sab-rep-replay t-sab-rep-lowering t-sab-profile-tools t-sab-cost-tools t-sab-align-convergence t-sab-fm t-sab-fm-quality t-sab-fm-render t-sab-fm-envelope t-sab-fm-allocation t-sab-fm-cache t-sab-fm-phase t-sab-tfh t-sab-sound-hooks t-sab-pointer-static t-sab-pointer-model t-sab-file-buffer t-sab-mouse-scale t-sab-audio t-sab-load-image t-sab-host-launch t-sab-keyboard-prefix t-sab-interrupt-frame-mask t-sab-dosbox-retf t-sab-dos-search t-sab-dos-sda t-sab-machine-vectors t-sab-oracle-boundary t-sab-oracle-exception-writes t-sab-helper-branches t-sab-block-assembly t-sab-key-release t-sab-key-chords t-sab-replay-chords t-sab-fixture-inputs t-sab-joystick || s=1; \
+	@s=0; $(MAKE) -s -k -j$(JOBS) t-sab-ems t-sab-rasterize t-sab-edge-submit t-sab-terrain-select t-sab-terrain-polygons t-sab-ground-vertices t-sab-opl-delay t-sab-ega-convert t-sab-ega-model t-sab-irq-footprint t-sab-priority-search t-sab-line-pixels t-sab-sprite-packet t-sab-replay-run-isolation t-sab-amiga-file-sharing t-sab-compute-reentry t-sab-scenery t-sab-compute-multi-endpoint t-sab-compute-code-writes t-sab-point-projection t-sab-point-normalise t-sab-polygon-classify t-sab-compute-endpoint t-sab-point-transform t-sab-compute-contract t-sab-compute-loops t-sab-compute-u8 t-sab-far-return-protocol t-sab-jump-fusion t-sab-block-boundary t-sab-host t-sab-irq-stress t-sab-carry-entries t-sab-align t-sab-next-branch t-sab-amiga-input t-sab-display-queue t-sab-display-palette t-sab-file-dates t-sab-cell-cache t-sab-replay-hooks t-sab-replay-events t-sab-host-replay-visits t-sab-rep-replay t-sab-rep-lowering t-sab-profile-tools t-sab-cost-tools t-sab-align-convergence t-sab-fm t-sab-tfh t-sab-sound-hooks t-sab-pointer-static t-sab-pointer-model t-sab-file-buffer t-sab-mouse-scale t-sab-audio t-sab-load-image t-sab-host-launch t-sab-keyboard-prefix t-sab-interrupt-frame-mask t-sab-dosbox-retf t-sab-dos-search t-sab-dos-sda t-sab-machine-vectors t-sab-oracle-boundary t-sab-oracle-exception-writes t-sab-helper-branches t-sab-block-assembly t-sab-key-release t-sab-key-chords t-sab-replay-chords t-sab-fixture-inputs t-sab-joystick || s=1; \
 	$(MAKE) -s -k t-sab-x86 || s=1; $(MAKE) -s -k t-sab-m68k || s=1; exit $$s
 
 test-m68k:
@@ -247,7 +227,7 @@ RUN = @mkdir -p tmp/test; if $(2) > tmp/test/$(1).log 2>&1; then echo "ok    $(1
 	else echo "FAIL  $(1) (tmp/test/$(1).log)"; tail -n 15 tmp/test/$(1).log; exit 1; fi
 SHARDS = forms.0/4 forms.1/4 forms.2/4 forms.3/4 space.0/1 boundary.0/1 blocks.0/1
 TESTS = t-ems t-rasterize t-edge-submit t-terrain-select t-terrain-polygons t-ground-vertices t-opl-delay t-ega-convert t-ega-model t-irq-footprint t-priority-search t-line-pixels t-sprite-packet t-replay-run-isolation t-amiga-file-sharing t-compute-reentry t-scenery t-compute-multi-endpoint t-polygon-classify t-compute-endpoint t-point-normalise t-compute-code-writes t-point-projection t-point-transform t-compute-contract t-compute-loops t-compute-u8 t-far-return-protocol t-jump-fusion t-gate-runner t-block-boundary t-joystick t-rep-replay t-rep-lowering t-host-replay-visits t-fixture-inputs t-key-chords t-replay-chords t-key-release t-oracle-boundary t-oracle-exception-writes t-helper-branches t-block-assembly t-dos-sda t-dos-search t-machine-vectors t-interrupt-frame-mask t-keyboard-prefix t-host-launch t-load-image t-align-convergence t-replay-hooks t-replay-events t-file-dates t-mouse-irq t-mouse-scale t-irq-in-service t-display-queue t-display-palette t-amiga-input t-smc-flow t-cell-cache t-align t-next-branch t-dosbox-retf t-reglive t-compact t-byteorder-entries t-carry-entries t-hunk-size t-profile-tools t-cost-tools t-lint t-decode $(subst /,-of-,$(SHARDS:%=t-x86-%)) $(subst /,-of-,$(SHARDS:%=t-m68k-%)) \
-	t-blocks t-guards t-fm t-fm-quality t-fm-render t-fm-envelope t-fm-allocation t-fm-cache t-fm-phase t-tfh t-sound-hooks t-pointer-static t-pointer-model t-file-buffer t-audio $(HOST_MILESTONES:%=t-host-%)
+	t-blocks t-guards t-fm t-tfh t-sound-hooks t-pointer-static t-pointer-model t-file-buffer t-audio $(HOST_MILESTONES:%=t-host-%)
 
 test: host
 	@$(MAKE) -s -k -j$(JOBS) $(TESTS)

@@ -342,8 +342,8 @@ __attribute__((aligned(4))) volatile ULONG amiga_ticks = 0, amiga_ticks_async = 
 static ULONG cia_tick(void)
 {
     ++amiga_ticks;
-    if (amiga_audio_armed) {
-        amiga_audio_tick();     /* notes on their tick, before this one's handler */
+    if (amiga_audio_running) {
+        amiga_audio_tick();     /* paula_out: the tick's time, its due starts and steps */
     }
     if (rt_sfx_capturing) {
         ++amiga_ticks_held;

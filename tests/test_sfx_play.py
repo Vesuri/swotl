@@ -25,6 +25,7 @@ import host_run as H  # noqa: E402
 import test_tfh as T  # noqa: E402
 
 SRC = ROOT / 'src/platform/amiga'
+AUDIO = ROOT / 'src/audio'   # AmigaXDev's shared DOS audio (src/audio/VENDOR)
 PLAYED = sorted(H.SFX_PRERENDERED)  # the host capture's set: the same ids
 TFH_FM = [19]                       # played ids TFH has no sample for
 PERIOD = {0: 214, 1: 216}           # FM_EFFECT_RATE on PAL, NTSC
@@ -145,7 +146,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix='swotl-sfx-play-') as tmp:
             paths = []
             for filename in ('fm_paula.c', 'tfh_paula.c'):
-                text = (SRC / filename).read_text()
+                text = ((AUDIO if filename == 'fm_paula.c' else SRC) / filename).read_text()
                 if plant and filename == plant[0]:
                     assert plant[1] in text, name
                     text = text.replace(plant[1], plant[2])
@@ -153,7 +154,7 @@ def main():
                 path.write_text(text)
                 paths.append(str(path))
             dll = Path(tmp) / 'sfx.dylib'
-            subprocess.run(['cc', '-shared', '-fPIC', '-O2', '-Wall', '-Wextra', '-Werror', '-I', str(SRC),
+            subprocess.run(['cc', '-shared', '-fPIC', '-O2', '-Wall', '-Wextra', '-Werror', '-I', str(SRC), '-I', str(AUDIO),
                             *paths, '-o', str(dll)], check=True)
             try:
                 checks(C.CDLL(str(dll)))

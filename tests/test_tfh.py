@@ -11,12 +11,18 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'src/platform/amiga'
+AUDIO = ROOT / 'src/audio'   # AmigaXDev's shared DOS audio (src/audio/VENDOR)
+
+
+class Step(C.Structure):     # fm_paula.h struct fm_step
+    _fields_ = [('loop', C.POINTER(C.c_int8)), ('bytes', C.c_uint16), ('volume', C.c_uint8)]
 
 
 class Voice(C.Structure):
     _fields_ = [('loop', C.POINTER(C.c_int8)), ('bytes', C.c_uint16),
                 ('period', C.c_uint16), ('volume', C.c_uint8),
-                ('restart', C.c_uint8), ('channel', C.c_int8)]
+                ('restart', C.c_uint8), ('channel', C.c_int8),
+                ('steps', C.c_uint8), ('step', Step * 4)]   # fm_paula.h FM_STEPS
 
 
 def resource(sustain=0xffff):
@@ -105,9 +111,10 @@ def checks(lib):
         assert v[0].period == want
     # All 512 masks, including the fourth voice and sticky previous choices.
     pool = (C.c_int8 * 16384)()
-    keyon = (C.c_uint8 * 9)(*[1] * 9)
+    keyon = (C.c_uint8 * 15)(*[1] * 9)
     for ch, mo in enumerate([0,1,2,8,9,10,16,17,18]):
-        opl[0xa0 + ch], opl[0xb0 + ch] = 161, 0x2c
+        f = 161 + 40 * ch   # a pitch per channel: equal notes would be one unison voice
+        opl[0xa0 + ch], opl[0xb0 + ch] = f & 255, 0x2c | f >> 8
         opl[0xc0 + ch] = 0
         for off in (mo, mo + 3):
             opl[0x20 + off] = 0x21
@@ -157,7 +164,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix='swotl-tfh-') as tmp:
             paths = []
             for filename in ('fm_paula.c', 'tfh_paula.c'):
-                text = (SRC / filename).read_text()
+                text = ((AUDIO if filename == 'fm_paula.c' else SRC) / filename).read_text()
                 if plant and filename == plant[0]:
                     assert plant[1] in text
                     text = text.replace(plant[1], plant[2])
@@ -165,7 +172,7 @@ def main():
                 path.write_text(text)
                 paths.append(str(path))
             dll = Path(tmp) / 'tfh.dylib'
-            subprocess.run(['cc', '-shared', '-fPIC', '-O2', '-Wall', '-Wextra', '-Werror', '-I', str(SRC), *paths, '-o', str(dll)], check=True)
+            subprocess.run(['cc', '-shared', '-fPIC', '-O2', '-Wall', '-Wextra', '-Werror', '-I', str(SRC), '-I', str(AUDIO), *paths, '-o', str(dll)], check=True)
             try:
                 checks(C.CDLL(str(dll)))
             except AssertionError:

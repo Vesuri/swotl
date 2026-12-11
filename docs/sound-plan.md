@@ -45,56 +45,36 @@ Music stays enabled through the FM re-hoster in both effect modes.
   sound references), waveforms 0-3, feedback 7 in most noise patches, BD 0
   (shallow vibrato and tremolo); SPAZ ramps carrier TL itself on its 236.7 Hz tick
   (fast decays) and slides F-numbers (engines, sweeps).
-- FM re-hoster: `src/platform/amiga/fm_paula.c` (per field: OPL registers +
-  key-on counts → 4 voice commands). Period loops ≤ 4096 bytes rendered on
-  demand (0.75 dB modulator steps without hysteresis, up to four renders a
-  field, per-voice memo: a pitch change is a new period only) in a
-  64 KB Chip pool of 256-byte pages. Feedback 6-7 is chaotic only with a
-  strong modulator (fb 7 < 10.5 dB, fb 6 < 4.5 dB down): two 4 KB noise
-  tables built at `fm_init`, played at the modulator's pitch. An odd synthesis
-  F-number avoids short feedback cycles; the moving average retains one
-  byte per OPL sample. Tonal loops retain canonical synthesis phase across
-  timbre changes. All four free voices can play music; continuing selected
-  notes keep their physical voice. An additive channel's loop holds both
-  operators at their levels relative to the louder (key bits 32-49), the
-  volume the louder's plus the halved sum's 6 dB. Exact lookup tables use 24 KiB ordinary
-  RAM. No software mixing: each selected voice has its own Paula channel.
-- Check `make t-fm` (`tools/fm_check.cpp`, vs Nuked per channel): level
-  within 3 dB (±1 field, above −30 dB, Paula's 6-bit volume) on ≥ 95% of
-  fields, pitch within 10 cents on ≥ 99% of measurable fields (shallow
-  vibrato counts: ≤ 6.8 cents; not a field whose registers change in it, nor a
-  released note); effect runs 98.1–98.3% and 100% of 304–719 (worst 6.7
-  cents), 410–476 renders per reference; title music level 93.8%, not gated
-  (reprogramming within a field), pitch 100% of 224 (worst 8.3 cents). `t-fm-quality` and
-  its sabotage check low-note/noise playback rates, short noise repetition,
-  canonical loop phase and pitch-change overflow. `t-fm-render`, `t-fm-phase`,
-  `t-fm-envelope` and `t-fm-allocation` (each with a plant) check exact operator
-  samples (additive levels included), bounds, ≤ 0.375 dB rounding error, voice continuity and TFH
-  reservations; `t-fm-cache` (plants) checks loop-cache slots and pages
-  against a model of the original rule. `make gates-audio` runs every sound
-  check and plant.
-- Paula backend: `src/platform/amiga/Audio.cpp`. `fm_field` in
-  `plat_service` (the field task, once a vertical blank, on an OPL snapshot); the vertical blank
-  stages the commands: DMA on, silence volume 0, loop changes latched at
-  the loop's end, a key-on restarts its channel (DMA off for two outgoing
-  periods, Paula's idle point, ≤ 16 lines, a VHPOSR wait the link audits;
-  Revs, Rescue on Fractalus);
-  a key-on restart starts 8 CIA ticks (33.8 ms) after its edge's IRQ0 delivery
-  (`rt_opl_keyon_at`), from that tick's interrupt (AmigaXDev 5fb1bb8): SPAZ's
-  236.7 Hz tick is no fraction of the field, so field-start restarts put the
-  title music's 20-tick beat on 4 or 5 fields (215/52 of its gaps, DOSBox OPL
-  trace). A new-channel restart, or one the field task reaches past its tick
-  (bunched ticks after a held stretch: 4 of 300 key-on restarts in the title
-  music, 68020 A1200 model), starts at the vertical blank; one no tick reaches
-  at the third. `t-audio` checks it (plants `field-restart`, `tick-early`,
-  `armed-forever`);
-  in I/O windows the same work from Exec's VERTB chain and a software
-  interrupt (amiga-arch run step 6), no mute. Voices 0, 3 left, 1, 2 right. Alt-S, Alt-E and
-  pause are SPAZ's own key-offs. Cost before R34 (68020 A1200 model, demo
-  flight, 100 fields, one capture per build): about 5.0% with short loops and
-  8.5% with the longer loops (+48 KB Chip). This samples audio cost, not a
-  fixed-work frame-rate comparison.
-- Key-on edges: `rt_opl_keyon` and their IRQ0 delivery `rt_opl_keyon_at` (`rt_out8`). Oracle in every host run
+- FM re-hoster and Paula backend: AmigaXDev's shared DOS audio, vendored at `src/audio/`
+  (`VENDOR`; `make gen-check` runs `amigaxdev.dosaudio verify .`, so never edit it here;
+  fixes go into AmigaXDev, then `dosaudio sync`). SWOTL's options: `src/platform/amiga/
+  port_config.h` and `port_entry.i` (SPAZ's tick 5041/72 samples, effect fixes:
+  `FM_EFFECT_VERSION` 3, `FM_RESERVE_SLOTS` 1 for the TFH slots, `FM_EFFECT_ATTACK_END` 1,
+  `FM_EFFECT_SHORT_FADE` 0: 1 cut effect 38 while Nuked still sounds, `t-fm-effect` tail -34.2 dB). `fm_paula.c` (contract:
+  AmigaXDev `share/dos-runtime/PORT.md` "Audio"): unison groups as one voice, voices from all
+  nine channels, chip-rate feedback; its unit tests (render, phase, envelope, allocation,
+  cache, quality) are AmigaXDev's `scripts/test_fm_oracles.py` (user 2026-12-11). SPAZ never
+  enters rhythm mode (no BDh bit 5 in the four references): no drum kit.
+- Check `make t-fm` (AmigaXDev `tools/fm-check`: each voice against all the channels it plays
+  vs Nuked; level within 3 dB on >= 95% of fields, pitch within 10 cents on >= 99%): c6
+  96.7%, c12 95.2%, c13 96.8%, pitch 100%. Title, not gated: 88.1% (93.8% with the old
+  copy): chip-rate feedback averages a feedback-7 noise patch's energy above Paula's band,
+  4-5 dB lower broadband RMS (AmigaXDev e432295, approved by ear).
+- Paula backend: `src/audio/paula_out.c` driven by `src/platform/amiga/Audio.cpp`:
+  `po_field` from the field task (`plat_service`, after `fm_field` and `tfh_field`; the TFH
+  and prerendered-effect slots as lent voices, at the next vertical blank), `po_vblank` at the
+  vertical blank, `po_tick` at each CIA tick's entry before its IRQ0 delivery (amiga_platform.c
+  `cia_tick`), the tick held off around the other two. Every command plays `PO_DELAY` + 1
+  fields after its field, a key-on from its tick + delay + 1.5 fields, so starts, envelopes
+  and key-offs keep one latency (SPAZ's 236.7 Hz beat off the 50 Hz field). Delay 1: title
+  music on the 68020 A1200 model, 297-299 of 300 key-on restarts on time (delay 0: 276).
+  Steps 0: the smoother attacks are not worth their flight cost (user 2026-12-11). In I/O
+  windows the same calls from Exec's VERTB chain and a software interrupt. Voices 0, 3 left,
+  1, 2 right. Alt-S, Alt-E and pause are SPAZ's own key-offs. Cost (`tools/ab_runs.py
+  flight`, 68020, frames 10-60): 256.0 ms a frame with the old copy, 268.0 with the shared
+  audio at f0ccbae (+4.7%; b7e3412 267.6; steps 1 at 0b67007: +14.8%). `t-audio` checks Audio.cpp on the
+  linked paula_out.c (lent voice, snapshot, effects and their cache; 13 plants).
+- Key-on edges: `rt_opl_keyon` (`FM_KEYS` 15, channels 0-8 used) and their IRQ0 delivery `rt_opl_keyon_at` (`FM_SOURCES` 10) (`rt_out8`). Oracle in every host run
   (`check_opl`): AdLib writes per port and value = the reference's
   `ports.csv`; `rt_opl`, `rt_opl_keyon` = a recount of the host's writes;
   sabotage `keyon`.
@@ -169,7 +149,7 @@ code runs out of the game's flow for it (approved); 0.91 waits for it.
   the capture equals `tools/sfx_levels.py` (original SPAZ under Unicorn)
   write for write and tick for tick; host milestones still match the
   reference with the prerender on (restore complete).
-- **R2 render** (done: `fm_effect` in `fm_paula.c`, `t-fm-effect`; 27 ids,
+- **R2 render** (done: `fm_effect` in `fm_paula.c`, now `src/audio/`, `t-fm-effect`; 27 ids,
   28.1 s, 464,974 bytes at 16,572 Hz with the end below). Per id, the captured stream through
   the re-hoster's operator model, updated per tick, synthesised directly at
   the output rate in one pass (phase continuous; a same-tick key-off/on

@@ -20,10 +20,12 @@ __attribute__((aligned(4))) uint32_t rt_pit_divisor = 0x10000;
  * writes. */
 uint8_t rt_opl_index;
 __attribute__((aligned(4))) uint8_t rt_opl[256];
-uint8_t rt_opl_keyon[9];
-/* Per channel: rt_irq0_runs at its last key-on edge (Audio.cpp starts the
- * note on its tick; AmigaXDev 5fb1bb8). */
-__attribute__((aligned(4))) uint32_t rt_opl_keyon_at[9];
+/* FM_KEYS (15) counts: channels 0-8 here; SPAZ never enters rhythm mode, so the
+ * drums' (9-14) stay 0 (src/audio/fm_paula.h, PORT.md "Audio"). */
+uint8_t rt_opl_keyon[15];
+/* Per key-on source: rt_irq0_runs at its last key-on edge (paula_out.c starts
+ * the note from its tick). */
+__attribute__((aligned(4))) uint32_t rt_opl_keyon_at[10];   /* FM_SOURCES */
 /* Music skip (annotations/hle.csv music_skip, rt_hle_music_skip): 1, a play
  * of a music record starts no song; 0 runs the guest code. Music stays
  * enabled by default (user 2026-10-15; docs/sound-plan.md). */

@@ -81,6 +81,9 @@ speed work: [speed-plan.md](speed-plan.md).
     took 50 s (others 14–30 s) and WHDLoad's dump write failed (`DOS-Error #212`); the test
     passed (it judges the dump only). 18 repeats clean; 1.1 never checked for alerts. Open:
     reproduce (run time and `boot/result` errors detect it), 1.1 vs 1.2, make the test fail on it.
+48. Shared FM audio cost (user 2026-12-11): flight 268.0 vs 256.0 ms a frame with the old copy
+    (+4.7%, [sound-plan.md](sound-plan.md)); AmigaXDev asked for an aprof flyby of both arms
+    (`ab_runs.py flyby`, ~10 GB of captures): waits for disk space.
 
 ## User report (A1200, 68060, 2026-10-29)
 

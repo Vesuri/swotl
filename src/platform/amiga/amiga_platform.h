@@ -39,8 +39,8 @@ void amiga_mouse_script_buttons(uint32_t buttons);
 
 /* The FM re-hoster's next commands (Audio.cpp), from plat_service. */
 void amiga_audio_service(void);
-/* Audio.cpp: key-on restarts armed for a CIA tick, started from its interrupt. */
-extern volatile uint16_t amiga_audio_armed;
+/* Audio.cpp: paula_out's po_tick at each CIA tick's entry while Audio plays. */
+extern volatile uint8_t amiga_audio_running;
 void amiga_audio_tick(void);
 
 /* 1 for an NTSC display (60 Hz fields, NTSC clocks), from graphics'

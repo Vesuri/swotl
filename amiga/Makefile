@@ -20,6 +20,8 @@ AMIGA_PYLIB ?= $(HOME)/.local/share/amiga/pylib
 AMIGA_SRC = $(REPO)/src/platform/amiga
 FRAMEWORK = $(AMIGA_SRC)/framework
 RUNTIME   = $(REPO)/src/runtime
+# AmigaXDev's shared DOS audio (src/audio/VENDOR); its port_config.h is in AMIGA_SRC
+AUDIO     = $(REPO)/src/audio
 GEN       = $(REPO)/build/gen
 
 CCFLAGS  = -g -MP -MMD -m68020 -msoft-float -O2 -nostdlib \
@@ -31,7 +33,7 @@ CPPFLAGS = $(CCFLAGS) -fno-rtti -fno-exceptions -fno-use-cxa-atexit -fcheck-new 
 	-Wno-ignored-qualifiers -Wno-sign-compare \
 	-Wno-parentheses -Wno-unused-parameter \
 	-include "$(FRAMEWORK)/SASCCompat.h" \
-	-I"$(FRAMEWORK)" -I"$(FRAMEWORK)/compat-include" -I"$(AMIGA_SRC)" -I"$(RUNTIME)"
+	-I"$(FRAMEWORK)" -I"$(FRAMEWORK)/compat-include" -I"$(AMIGA_SRC)" -I"$(RUNTIME)" -I"$(AUDIO)"
 ASFLAGS  = -mcpu=68020 -g --register-prefix-optional -I"$(SDKDIR)"
 VASMFLAGS = -m68020 -Felf -quiet -x -no-opt -nowarn=62 -I"$(SDKDIR)" -Iobj
 # Generated code: vasm picks branch sizes (translator/emit.py output, never edited).
@@ -44,7 +46,7 @@ OBJECTS = obj/start.o obj/main.o obj/SWotL.o obj/Input.o obj/Pointer.o obj/Audio
 	obj/framework_amiga_hardware.o obj/framework_bitmap.o \
 	obj/framework_copper_list.o obj/framework_palette24.o \
 	obj/gcc8_c_support.o obj/gcc8_a_support.o obj/memory.o obj/version.o \
-	obj/amiga_platform.o obj/file_buffer.o obj/tfh_paula.o obj/fm_paula.o obj/fm_effect_run.o obj/amiga_run.o obj/c2p1x1_8_c5_bm.o obj/c2p_view.o obj/rt_entry.o \
+	obj/amiga_platform.o obj/file_buffer.o obj/tfh_paula.o obj/fm_paula.o obj/paula_out.o obj/fm_effect_run.o obj/amiga_run.o obj/c2p1x1_8_c5_bm.o obj/c2p_view.o obj/rt_entry.o \
 	$(patsubst $(RUNTIME)/%.c,obj/rt_%.o,$(wildcard $(RUNTIME)/*.c)) obj/program.o obj/compute_projection.o obj/compute_normalise.o obj/compute_scenery.o obj/compute_native.o
 
 # Sync image (docs/irq-plan.md I8): the generated sync-point checks and the
@@ -147,13 +149,16 @@ obj/file_buffer.o: $(AMIGA_SRC)/file_buffer.c $(AMIGA_SRC)/file_buffer.h | obj
 	$(CC) $(CCFLAGS) -ffreestanding -c -o $@ $<
 
 obj/tfh_paula.o: $(AMIGA_SRC)/tfh_paula.c | obj
-	$(CC) $(CCFLAGS) -ffreestanding -c -o $@ $<
+	$(CC) $(CCFLAGS) -ffreestanding -I"$(AMIGA_SRC)" -I"$(AUDIO)" -c -o $@ $<
 
-obj/fm_paula.o: $(AMIGA_SRC)/fm_paula.c | obj
-	$(CC) $(CCFLAGS) -ffreestanding -DFM_EFFECT_ASM -c -o $@ $<
+obj/fm_paula.o: $(AUDIO)/fm_paula.c | obj
+	$(CC) $(CCFLAGS) -ffreestanding -I"$(AMIGA_SRC)" -I"$(AUDIO)" -DFM_EFFECT_ASM -c -o $@ $<
 
-obj/fm_effect_run.o: $(AMIGA_SRC)/fm_effect_run.s | obj
-	$(VASM) $(VASMFLAGS) -o $@ $<
+obj/paula_out.o: $(AUDIO)/paula_out.c | obj
+	$(CC) $(CCFLAGS) -ffreestanding -I"$(AMIGA_SRC)" -I"$(AUDIO)" -c -o $@ $<
+
+obj/fm_effect_run.o: $(AUDIO)/fm_effect_run.s $(AMIGA_SRC)/port_entry.i | obj
+	$(VASM) $(VASMFLAGS) -I"$(AMIGA_SRC)" -o $@ $<
 
 obj/amiga_run.o: $(AMIGA_SRC)/amiga_run.s | obj
 	$(VASM) $(VASMFLAGS) -o $@ $<
@@ -198,12 +203,12 @@ $(OUT).elf: $(OBJECTS) | out verify-runtime
 	@$(OBJDUMP) -t $@ | awk '/ O \.(data|bss)/ && $$5 !~ /[13579bdf]$$/ && $$5 !~ /^0+2?$$/ && \
 		$$1 ~ /[26ae]$$/ { print "audit: misaligned " $$NF " at " $$1 " (aligned(4))" > "/dev/stderr"; bad = 1 } \
 		END { exit bad }' || { rm -f $@; exit 1; }
-	@# A restart's DMA-off window polls VHPOSR between the two DMACON writes
-	@# (a non-volatile poll compiled to nothing: 0.91 on a 68040).
-	@$(OBJDUMP) -d -C --no-show-raw-insn $@ | awk '/<startVoices\(unsigned short\)>:/ { f = 1; next } \
-		f && /^$$/ { exit } f && /dff096/ { d++ } f && d == 1 && /dff006/ { w = 1 } \
-		END { exit !(d >= 2 && w) }' || \
-		{ echo "Audio.cpp startVoices: no VHPOSR wait between the DMACON writes" >&2; rm -f $@; exit 1; }
+	@# A restart's DMA-off window (paula_out.c between its DMACON writes) waits in
+	@# plat_paula_wait, which must poll VHPOSR (a non-volatile poll compiled to
+	@# nothing: 0.91 on a 68040).
+	@$(OBJDUMP) -d -C --no-show-raw-insn $@ | awk '/<plat_paula_wait>:/ { f = 1; next } \
+		f && /^$$/ { exit } f && /dff006/ { w = 1 } END { exit !w }' || \
+		{ echo "Audio.cpp plat_paula_wait: no VHPOSR poll" >&2; rm -f $@; exit 1; }
 	$(OBJDUMP) --disassemble --no-show-raw-ins -S $@ > $(OUT).s 2>/dev/null || true
 
 $(OUT).exe: $(OUT).elf

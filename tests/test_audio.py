@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Production Paula backend: sample ownership, zero-volume attack, the restart's
-DMA-off window (two outgoing periods), Chip lifetime,
-the field's OPL snapshot (taken with interrupts disabled; a tick when they
-return must not reach it), key-on restarts on their CIA tick (the edge's IRQ0
-delivery + the delay; late or without ticks at the vertical blank), prerendered effects (a Chip block per wanted
+"""Amiga audio (Audio.cpp) on the shared Paula backend (src/audio/paula_out.c, linked
+as is): sample ownership (the TFH slot's voice lent: its sample at the next vertical
+blank, a zero-volume attack still starting its PCM), Chip lifetime, the field's OPL
+snapshot (taken with interrupts disabled; a tick when they return must not reach it),
+prerendered effects (a Chip block per wanted
 captured id, even, the Fast render buffer released, the sample player run
 without TFH; the cache written in one Write, loaded instead of rendering in two
 reads into one Chip block of the effects' rounded sizes, or a read per effect when
-that block is refused, refused for another capture or a cut file). Mock MMIO and command producers; the sample/FM cores have
-independent gates.
+that block is refused, refused for another capture or a cut file). Mock MMIO and command
+producers; the re-hoster and paula_out's timing are AmigaXDev's gates (test_fm_oracles,
+paulaout).
 """
 from pathlib import Path
 import subprocess
@@ -17,14 +18,15 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'src/platform/amiga'
+AUDIO = ROOT / 'src/audio'   # AmigaXDev's shared DOS audio (src/audio/VENDOR)
 HEADERS = {
     'Util.h': '#include <stdint.h>\n',
     'proto/exec.h': '#include <stdint.h>\nvoid *AllocMem(uint32_t, uint32_t);\nvoid FreeMem(void *, uint32_t);\nvoid Disable(); void Enable();\nvoid CopyMem(const void *, void *, uint32_t);\n',
     'exec/memory.h': '#define MEMF_ANY 0\n#define MEMF_CHIP 2\n#define MEMF_CLEAR 65536\n',
     'hardware/dmabits.h': '#define DMAF_AUD0 1\n#define DMAF_AUD1 2\n#define DMAF_AUD2 4\n#define DMAF_AUD3 8\n#define DMAF_SETCLR 32768\n',
     'runtime.h': '''#include <stdint.h>
-extern uint8_t rt_opl[256], rt_opl_keyon[9], rt_sfx_id[3], rt_sfx_starts[3];
-extern uint32_t rt_opl_keyon_at[9];
+extern uint8_t rt_opl[256], rt_opl_keyon[15], rt_sfx_id[3], rt_sfx_starts[3];
+extern uint32_t rt_opl_keyon_at[10];
 extern volatile uint32_t rt_irq0_runs;
 #define RT_SFX_IDS 39
 struct rt_sfx_write { uint16_t tick; uint8_t reg, value; };
@@ -49,6 +51,8 @@ extern Beam beam;
 #define aud0ptrPointer registers
 #define dmaconPointer (&dma)
 #define vhposrPointer (&beam)
+static uint32_t vpos;
+#define vposrPointer (&vpos)
 class AmigaHardware { public: static void setDMAChannels(uint16_t, bool) {} };
 ''',
 }
@@ -60,6 +64,7 @@ HARNESS = r'''
 #include <map>
 #include <string>
 #include "Audio.cpp"
+#define PAULA ((volatile po_channel*)registers)
 alignas(8) unsigned char registers[128];
 volatile uint16_t dma;
 Beam beam;
@@ -112,13 +117,13 @@ void Enable() { rt_opl[0xb0] ^= 0x20; }     // a tick as soon as they return
 static int8_t pcm[16], fmPCM[16], notePCM[16];
 static unsigned field;
 extern "C" {
-uint8_t rt_opl[256], rt_opl_keyon[9], rt_sfx_id[3], rt_sfx_starts[3];
-uint32_t rt_opl_keyon_at[9];
+uint8_t rt_opl[256], rt_opl_keyon[15], rt_sfx_id[3], rt_sfx_starts[3];
+uint32_t rt_opl_keyon_at[10];
 volatile uint32_t rt_irq0_runs;
 struct rt_sfx_write rt_sfx_capture[64];
 uint16_t rt_sfx_first[RT_SFX_IDS], rt_sfx_writes[RT_SFX_IDS];
 uint8_t rt_sfx_opl[256];
-uint8_t fm_ntsc;
+uint8_t fm_ntsc, fm_steps, fm_keep;
 static unsigned renders;
 uint32_t fm_renders;
 static bool tfhLoaded = true;
@@ -169,64 +174,19 @@ int main() {
     assert(Audio::loadTFH(&dummy, 1));
     assert(allocations.size() == 2);
     Audio::takeOver();
+    // The TFH slot's sample (voice 0, lent) at the next vertical blank: its
+    // attack at zero volume still starts its PCM; then its repeat segment.
     Audio::service();
     Audio::verticalBlank();
-    // Attack starts at zero volume, but its PCM must start immediately.
-    assert(amiga_audio_restarts == 1);
+    assert(po_stats.fields == 1 && po_stats.restarts >= 1);
     assert(PAULA[0].lc == pcm && PAULA[0].len == 8 && PAULA[0].vol == 0);
-    for (int k = 1; k < 4; ++k) assert(PAULA[k].lc == fmPCM && PAULA[k].vol == 16);
     Audio::service();
     Audio::verticalBlank();
-    assert(amiga_audio_restarts == 1);
     assert(PAULA[0].lc == pcm+4 && PAULA[0].len == 6 && PAULA[0].vol == 0);
     Audio::service();
     Audio::verticalBlank();
     assert(PAULA[0].lc == pcm+4 && PAULA[0].vol == 4);
-    // A restart keeps DMA off for two outgoing periods (Paula idles only at
-    // the end of its second-byte state): 1600 colour clocks, 10 lines with
-    // the margin; each mock VHPOSR read is a new line.
-    retrigger = true;
-    Audio::service();
-    unsigned reads = beam.n;
-    Audio::verticalBlank();
-    assert(amiga_audio_restarts == 2 && PAULA[0].lc == pcm && PAULA[0].len == 8);
-    assert(beam.n - reads >= 10);
-    retrigger = false;
-    // A key-on edge in IRQ0 delivery 100: armed for delivery 100 + the delay,
-    // started by that CIA tick, not by the vertical blank.
-    Audio::service();
-    Audio::verticalBlank();
-    unsigned before = amiga_audio_restarts;
-    rt_opl_keyon[6]++; rt_opl_keyon_at[6] = 100; rt_irq0_runs = 103;
-    Audio::service();
-    Audio::verticalBlank();
-    assert(amiga_audio_armed == 8 && amiga_audio_restarts == before && PAULA[3].lc == fmPCM);
-    rt_irq0_runs = 100 + KEYON_DELAY - 1;
-    Audio::tick();
-    assert(amiga_audio_armed == 8 && amiga_audio_restarts == before);
-    rt_irq0_runs = 100 + KEYON_DELAY;
-    Audio::tick();
-    assert(!amiga_audio_armed && amiga_audio_restarts == before + 1 && amiga_audio_tick_restarts == 1);
-    assert(PAULA[3].lc == notePCM && PAULA[3].per == 300 && PAULA[3].vol == 20 && amiga_audio_keyon_slack == KEYON_DELAY - 3);
-    Audio::service();
-    Audio::verticalBlank();
-    assert(amiga_audio_restarts == before + 1);
-    // The field task past the edge's tick: at the vertical blank, counted late.
-    rt_opl_keyon[6]++; rt_opl_keyon_at[6] = 200; rt_irq0_runs = 200 + KEYON_DELAY;
-    Audio::service();
-    assert(!amiga_audio_armed && amiga_audio_late_restarts == 1);
-    Audio::verticalBlank();
-    assert(amiga_audio_restarts == before + 2);
-    // No CIA tick reaches it (no timer): the third vertical blank starts it.
-    rt_opl_keyon[6]++; rt_opl_keyon_at[6] = 300; rt_irq0_runs = 300;
-    for (int k = 0; k < ARMED_FIELDS - 1; ++k) {
-        Audio::service();
-        Audio::verticalBlank();
-        assert(amiga_audio_armed == 8 && amiga_audio_restarts == before + 2);
-    }
-    Audio::service();
-    Audio::verticalBlank();
-    assert(!amiga_audio_armed && amiga_audio_restarts == before + 3);
+    for (int k = 1; k < 4; ++k) assert(PAULA[k].lc == fmPCM && PAULA[k].vol == 16);     // the FM voices play
     Audio::handBack();
     Audio::end();
     assert(allocations.empty());
@@ -315,8 +275,10 @@ def run(plant=None):
             p = root / name
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(text)
-        for name in ('Audio.h', 'fm_paula.h', 'tfh_paula.h'):
+        for name in ('Audio.h', 'tfh_paula.h', 'port_config.h'):
             (root / name).write_text((SRC / name).read_text())
+        for name in ('fm_paula.h', 'paula_out.h', 'paula_out.c'):
+            (root / name).write_text((AUDIO / name).read_text())
         source = (SRC / 'Audio.cpp').read_text()
         if plant:
             needle, fault = PLANTS[plant]
@@ -325,19 +287,19 @@ def run(plant=None):
         (root / 'Audio.cpp').write_text(source)
         (root / 'test.cpp').write_text(HARNESS)
         exe = root / 'test'
-        subprocess.run(['c++', '-std=c++17', '-Wall', '-Wextra', '-Werror', '-I', str(root), str(root / 'test.cpp'), '-o', str(exe)], check=True)
+        subprocess.run(['cc', '-std=c99', '-Wall', '-Wextra', '-Werror', '-I', str(root), '-c', str(root / 'paula_out.c'),
+                        '-o', str(root / 'paula_out.o')], check=True)
+        subprocess.run(['c++', '-std=c++17', '-Wall', '-Wextra', '-Werror', '-Wno-missing-field-initializers',
+                        '-I', str(root), str(root / 'test.cpp'),
+                        str(root / 'paula_out.o'), '-o', str(exe)], check=True)
         result = subprocess.run([str(exe)], capture_output=True)
         assert bool(result.returncode) == bool(plant), result.stderr.decode()
         print(f'Audio: {plant} sabotage caught' if plant else
-              'Audio: sample merge, silent attack restart, restart window, key-on restart on its tick, Chip release, OPL snapshot, prerendered effects and their cache: ok')
+              'Audio: lent sample voice, zero-volume attack, FM voices, Chip release, OPL snapshot, prerendered effects and their cache: ok')
 
 
-PLANTS = {'silent-attack': ('if (!v.loop)', 'if (!v.loop || !v.volume)'),
-          'restart-period': ('(2u * outgoing + 226) / 227 + 2', 'outgoing / 227 + 4'),
-          'restart-wait': ('    waitLines(lines < RESTART_LINES_MAX', '    if (0) waitLines(lines < RESTART_LINES_MAX'),
-          'field-restart': ('if (left > 0) {', 'if (false) {'),
-          'tick-early': ('(int32_t)(now - armedAt[c]) >= 0', '(int32_t)(now - armedAt[c]) >= -1'),
-          'armed-forever': ('if (++armedFields[c] < ARMED_FIELDS) continue;', 'if (true) continue;'),
+PLANTS = {'no-vblank': ('    po_vblank();\n', ''),
+          'lent': ('            v[k] = t[k];\n', ''),
           'live-opl': ('fm_field(opl, keyon, mask, v)', 'fm_field(rt_opl, rt_opl_keyon, mask, v)'),
           'effects-only': ('tfhChip || effects ?', 'tfhChip ?'),
           'effect-pad': ('for (uint32_t k = n; k < bytes; ++k) pcm[k] = 0;', ''),

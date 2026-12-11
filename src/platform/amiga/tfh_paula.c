@@ -313,6 +313,7 @@ uint16_t tfh_field(const uint8_t *opl, const uint8_t *id, const uint8_t *starts,
     for (k = 0; k < TFH_SLOTS; ++k) {
         struct play *p = &slots[k];
         struct fm_voice *v = &voice[k];
+        v->steps = 0;       /* a sample holds its field (fm_voice.step unused) */
         uint8_t keyed = (opl[0xb0 + 3 * k] | opl[0xb1 + 3 * k] | opl[0xb2 + 3 * k]) & 0x20;
         int tfh = id[k] < sizeof sound_of && tfh_loaded && sound_of[id[k]] != FM;
         if (!tfh && (id[k] >= sizeof sound_of || !effects[id[k]].pcm)) {

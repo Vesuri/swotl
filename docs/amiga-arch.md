@@ -156,7 +156,7 @@ per period (L44). Publication never feeds back into simulation; missed slots are
 - No digital path: SPAZ plays music and effects (`ADLIB.SFX`) on the OPL only
   (ports `388h/389h`; no SB DSP access traced).
 - **Music and effects**: SPAZ runs translated into the runtime's OPL register shadow; a
-  Paula-only re-hoster (`fm_paula.c`, `Audio.cpp`) never decides what sounds (L71);
+  Paula-only re-hoster (`src/audio/fm_paula.c`, `paula_out.c`, `Audio.cpp`) never decides what sounds (L71);
   effects prerendered at SPAZ init into Chip samples (`sfx.c`, `fm_effect` with
   its loop in `fm_effect_run.s`, `tfh_paula.c`), kept in `sfx.cache`; optional TFH samples. Facts and decisions: [sound-plan.md](sound-plan.md).
 - **Shared rules.** Channel ownership between music and effects is an explicit policy

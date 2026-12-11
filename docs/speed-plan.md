@@ -102,7 +102,7 @@ Method background: [perf-method.md](perf-method.md). Open-work item: 14b.
   cycles per `B52D` call: 820 → 629 (−23.3%).
   Evidence: `tmp/speed/f3/`.
 - **F4 measurements** (2026-10-24, `$FSUAE_ARM`): FM loop cache and render
-  loop, same slots, pages and samples (`t-fm-cache`, `t-fm-render`). Flyby,
+  loop, same slots, pages and samples (then `t-fm-cache`, `t-fm-render`; now AmigaXDev's). Flyby,
   exact cycles per call: `fm_field` inclusive 31,380 → 23,719 (−24.4%; 10.75%
   → 8.11% of the clip), `render` 23,194 → 13,546, `loop_for` 9,667 → 5,224.
   Bench, 5 interleaved runs per arm: medians 68,307 → 68,445 (+0.20%), spans

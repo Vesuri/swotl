@@ -59,7 +59,7 @@ int main(int argc, char **argv)
     fm_init(pool, sizeof pool);
     if (ev.empty()) { fprintf(stderr, "%s: no events\n", argv[1]); return 1; }
 
-    uint8_t opl[256] = {}, keyon[9] = {}, ids[TFH_SLOTS], starts[TFH_SLOTS] = {};
+    uint8_t opl[256] = {}, keyon[FM_KEYS] = {}, ids[TFH_SLOTS], starts[TFH_SLOTS] = {};
     memset(ids, 0xff, sizeof ids);
     Voice voice[FM_VOICES];
     std::vector<short> out;
