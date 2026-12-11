@@ -17,6 +17,9 @@
 #ifndef FM_FIELD_LFO
 #define FM_FIELD_LFO 1              /* optional (port.h) */
 #endif
+#ifndef FM_RHYTHM
+#define FM_RHYTHM 0                 /* optional (port.h): the rhythm-mode drums */
+#endif
 
 /* The audio's state long-aligned (port.h FM_STATICS_ALIGNED): m68k GCC aligns 32-bit data to 2,
  * and a misaligned longword costs a 68020 a second bus cycle. */

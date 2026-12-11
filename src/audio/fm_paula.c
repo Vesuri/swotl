@@ -1224,6 +1224,7 @@ static void voice_steps(struct fm_voice *v, uint8_t i, const uint8_t *opl, uint8
 
 static uint32_t fnv(uint32_t h, uint8_t v) { return (h ^ v) * 16777619u; }
 
+#if FM_RHYTHM
 /* Drums `m` struck now: drum.rel, drum.att and drum.base. */
 static void drum_strike(const uint8_t *opl, uint8_t m)
 {
@@ -1248,6 +1249,7 @@ static void drum_strike(const uint8_t *opl, uint8_t m)
     drum.base = lo;
     drum.mask = m;
 }
+#endif
 
 /* The registers a drum sound is (fm_paula.h fm_drum_patch). */
 static const uint8_t drum_regs[5] = {0x20, 0x40, 0x60, 0x80, 0xe0};
@@ -1588,7 +1590,7 @@ void fm_field(const uint8_t *opl, const uint8_t *keyon, uint16_t mute_mask, stru
 {
     uint16_t att[FM_SOURCES], opatt[FM_SOURCES][2];
     int16_t score[FM_SOURCES];
-    uint8_t c, i, j, newkey[FM_SOURCES], reserved = 0, rhythm = (opl[0xbd] & 0x20) != 0, struck = 0;
+    uint8_t c, i, j, newkey[FM_SOURCES], reserved = 0, rhythm = FM_RHYTHM && (opl[0xbd] & 0x20), struck = 0;
     int8_t choice[FM_VOICES], assigned[FM_VOICES];
 #if FM_RESERVE_SLOTS
     uint16_t taken = mute_mask;
@@ -1617,12 +1619,14 @@ void fm_field(const uint8_t *opl, const uint8_t *keyon, uint16_t mute_mask, stru
         newkey[c] = keyon[c] != last_keyon[c];
         last_keyon[c] = keyon[c];
     }
+#if FM_RHYTHM
     for (c = FM_DRUMS + 1; c < FM_KEYS; ++c) {
         if (keyon[c] != last_keyon[c]) {
             struck |= (uint8_t)(1u << (c - FM_DRUMS - 1));
             last_keyon[c] = keyon[c];
         }
     }
+#endif
     if (rhythm) {
         /* a channel 6-8 key-on keys its drums too */
         struck |= (uint8_t)((newkey[6] ? DRUM_BD : 0) | (newkey[7] ? 0x09 : 0) | (newkey[8] ? 0x06 : 0));
@@ -1631,6 +1635,7 @@ void fm_field(const uint8_t *opl, const uint8_t *keyon, uint16_t mute_mask, stru
     /* the drums: a strike is eligible for a voice in its field, a sample then only on its voice */
     att[FM_DRUMS] = opatt[FM_DRUMS][0] = opatt[FM_DRUMS][1] = 0xffff;
     newkey[FM_DRUMS] = 0;
+#if FM_RHYTHM
     drum.hit = 0;
     if (drum.fields && !--drum.fields) drum.mask = 0;
     if (!rhythm) {
@@ -1665,6 +1670,7 @@ void fm_field(const uint8_t *opl, const uint8_t *keyon, uint16_t mute_mask, stru
             if (voice_ch[i] == FM_DRUMS) att[FM_DRUMS] = a;
         }
     }
+#endif
     {
         uint32_t x[9];
         uint8_t d, lead[9];
@@ -1808,7 +1814,9 @@ publish_voices:
             }
         }
     }
+#if FM_RHYTHM
     if (drum.hit) drum.mask = drum.fields = drum.hit = 0;   /* a strike no voice took */
+#endif
 }
 
 /* Prerendered effects: a captured effect synthesised once, directly at
