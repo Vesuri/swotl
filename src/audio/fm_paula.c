@@ -1529,6 +1529,58 @@ static inline __attribute__((always_inline)) void field_env(const uint8_t *opl, 
     }
 }
 
+/* fm_field's channels' levels this field (att, opatt): their envelopes moved on, a silent
+ * channel's 0xffff (its own function: fm_field's registers spilled in this loop) */
+static __attribute__((noinline)) void channel_levels(const uint8_t *opl, const uint8_t *newkey, uint8_t struck,
+    uint8_t rhythm, uint8_t steps_on, uint16_t *att, uint16_t (*opatt)[2])
+{
+    uint8_t c;
+    for (c = 0; c < 9; ++c) {
+        uint8_t b0, block, mo, k, ksv, drums = rhythm && c >= 6;
+        uint16_t fnum;
+        att[c] = opatt[c][0] = opatt[c][1] = 0xffff;
+        if (!newkey[c] && !(drums && (struck & (c == 6 ? DRUM_BD : c == 7 ? 0x09 : 0x06))) &&
+            ops[2 * c].gen == RELEASE && ops[2 * c + 1].gen == RELEASE &&
+            (ops[2 * c].rout & ops[2 * c + 1].rout) == 0x1ffu << 8) {
+            continue;   /* silent until its next key-on: nothing else read */
+        }
+        b0 = opl[0xb0 + c];
+        block = (b0 >> 2) & 7;
+        mo = op_off[c];
+        fnum = (uint16_t)(opl[0xa0 + c] | (b0 & 3) << 8);
+        ksv = (uint8_t)(block << 1 | ((fnum >> 9) & 1));
+        if (drums) {
+            field_env(opl, c, b0, mo, ksv, newkey[c], struck, 1, steps_on);
+        } else if (steps_on) {
+            field_env(opl, c, b0, mo, ksv, newkey[c], struck, 0, 1);
+        } else {
+            field_env(opl, c, b0, mo, ksv, newkey[c], struck, 0, 0);
+        }
+        if (drums) continue;   /* not a melodic channel */
+        /* the level the coming field holds: its middle's, the game's own
+         * total level ramps (at its driver's ticks) carried on */
+        for (k = (opl[0xc0 + c] & 1) ? 0 : 1; k < 2; ++k) {
+            struct op o = ops[2 * c + k];
+            uint8_t off = (uint8_t)(mo + 3 * k);
+            uint16_t a;
+            uint8_t ksr = (opl[0x20 + off] & 0x10) ? ksv : ksv >> 2, hi;
+            o.rout = eg_mid(&o, opl, off, ksr);
+            /* a key-on's field at the note's peak: an instant attack's loudest stretch came
+             * between the key-on and this field, and a fast decay has lost it by mid-field;
+             * not a note released again within the field (its release is what follows) */
+            if (newkey[c] && (b0 & 0x20) && (rate_step(opl[0x60 + off] >> 4, ksr, &hi), hi >= 12)) {
+                o.rout = 0;
+            }
+            a = (uint16_t)(op_att(&o, opl, off, fnum, block) + FIELD_TREM(opl, off));
+            a = (uint16_t)(o.slope < 0 && a < (uint16_t)(-2 * o.slope) ? 0 : a + 2 * o.slope);
+            opatt[c][k] = a;
+            if (a < att[c]) {
+                att[c] = a;
+            }
+        }
+    }
+}
+
 void fm_field(const uint8_t *opl, const uint8_t *keyon, uint16_t mute_mask, struct fm_voice *voice)
 {
     uint16_t att[FM_SOURCES], opatt[FM_SOURCES][2];
@@ -1572,46 +1624,7 @@ void fm_field(const uint8_t *opl, const uint8_t *keyon, uint16_t mute_mask, stru
         /* a channel 6-8 key-on keys its drums too */
         struck |= (uint8_t)((newkey[6] ? DRUM_BD : 0) | (newkey[7] ? 0x09 : 0) | (newkey[8] ? 0x06 : 0));
     }
-    for (c = 0; c < 9; ++c) {
-        uint8_t b0 = opl[0xb0 + c], block = (b0 >> 2) & 7, mo = op_off[c], k;
-        uint16_t fnum = (uint16_t)(opl[0xa0 + c] | (b0 & 3) << 8);
-        uint8_t ksv = (uint8_t)(block << 1 | ((fnum >> 9) & 1)), drums = rhythm && c >= 6;
-        att[c] = opatt[c][0] = opatt[c][1] = 0xffff;
-        if (!newkey[c] && !(drums && (struck & (c == 6 ? DRUM_BD : c == 7 ? 0x09 : 0x06))) &&
-            ops[2 * c].gen == RELEASE && ops[2 * c + 1].gen == RELEASE &&
-            (ops[2 * c].rout & ops[2 * c + 1].rout) == 0x1ffu << 8) {
-            continue;   /* silent until its next key-on */
-        }
-        if (drums) {
-            field_env(opl, c, b0, mo, ksv, newkey[c], struck, 1, steps_on);
-        } else if (steps_on) {
-            field_env(opl, c, b0, mo, ksv, newkey[c], struck, 0, 1);
-        } else {
-            field_env(opl, c, b0, mo, ksv, newkey[c], struck, 0, 0);
-        }
-        if (drums) continue;   /* not a melodic channel */
-        /* the level the coming field holds: its middle's, the game's own
-         * total level ramps (at its driver's ticks) carried on */
-        for (k = (opl[0xc0 + c] & 1) ? 0 : 1; k < 2; ++k) {
-            struct op o = ops[2 * c + k];
-            uint8_t off = (uint8_t)(mo + 3 * k);
-            uint16_t a;
-            uint8_t ksr = (opl[0x20 + off] & 0x10) ? ksv : ksv >> 2, hi;
-            o.rout = eg_mid(&o, opl, off, ksr);
-            /* a key-on's field at the note's peak: an instant attack's loudest stretch came
-             * between the key-on and this field, and a fast decay has lost it by mid-field;
-             * not a note released again within the field (its release is what follows) */
-            if (newkey[c] && (b0 & 0x20) && (rate_step(opl[0x60 + off] >> 4, ksr, &hi), hi >= 12)) {
-                o.rout = 0;
-            }
-            a = (uint16_t)(op_att(&o, opl, off, fnum, block) + FIELD_TREM(opl, off));
-            a = (uint16_t)(o.slope < 0 && a < (uint16_t)(-2 * o.slope) ? 0 : a + 2 * o.slope);
-            opatt[c][k] = a;
-            if (a < att[c]) {
-                att[c] = a;
-            }
-        }
-    }
+    channel_levels(opl, newkey, struck, rhythm, steps_on, att, opatt);
     /* the drums: a strike is eligible for a voice in its field, a sample then only on its voice */
     att[FM_DRUMS] = opatt[FM_DRUMS][0] = opatt[FM_DRUMS][1] = 0xffff;
     newkey[FM_DRUMS] = 0;
