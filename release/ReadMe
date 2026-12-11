@@ -110,6 +110,10 @@
 
  History:
  --------
+ version 1.7 (11.12.2026):
+ - a new AdLib music player: fewer notes are lost when many play at once,
+   and noisy instruments and effects sound closer to the PC original
+
  version 1.6 (08.12.2026):
  - the music keeps a steadier rhythm: notes start on the music's own
    timer instead of the next screen refresh
