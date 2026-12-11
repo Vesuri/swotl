@@ -21,7 +21,7 @@ CHIPMEMSIZE = $C0000
         IFD FASTSIZE
 FASTMEMSIZE = FASTSIZE            ; sizing variants (MemFree)
         ELSE
-FASTMEMSIZE = $440000
+FASTMEMSIZE = $450000            ; 1.7: +64 KiB (shared audio: EGA effects fit, docs/whdload.md)
         ENDC
 NUMDRIVES = 0
 WPDRIVES = 0
