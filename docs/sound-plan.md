@@ -183,6 +183,10 @@ code runs out of the game's flow for it (approved); 0.91 waits for it.
   channel, up to +9.4 dB, id 13; the live re-hoster gives a slot one
   voice); a new start restarts. Samples over one Paula loop (id 20, 72 KB)
   play in equal chunks, each latched a field after the one before starts.
+  First start (no `sfx.cache`), 68020 A1200 model (`amiga_audio_effect_fields`): 1,137 fields
+  with the shared audio at 2e92835 (old copy 655; 01dcf2b 1,361): chip-rate feedback and
+  exact envelope steps (`FM_EFFECT_FIXES`); accepted by the user 2026-12-12, the WHDLoad run
+  test's default `--ticks` 6000 since (EGA overran 3000).
 - **R4 Amiga** (done: `fm_effect_run.s`, `t-fm-effect-asm`; the cache in
   `Audio.cpp`, `t-audio`, `test-whdload`). Each capture ends when SPAZ ends
   the effect (R1). The render's channel loop is hand-written 68020

@@ -1994,6 +1994,9 @@ static inline __attribute__((always_inline)) void fx_run(struct fx_channel *x, i
  * (FM_EFFECT_FIXES: (shift * 2 + feedback on) * 2 + connection). */
 void fx_run_asm(struct fx_channel *x, int16_t *mix, uint32_t m, const uint16_t *wm, const uint16_t *wc,
                 const int16_t *em, const int16_t *ec, uint32_t im, uint32_t ic, uint32_t sh, uint32_t mode);
+#if FM_EFFECT_FIXES
+uint32_t fx_peak_asm(const int16_t *b, uint32_t n, uint32_t *peak);
+#endif
 #endif
 
 static __attribute__((noinline)) void fx_channel_run(struct fx_channel *x, int16_t *mix, uint32_t m, uint8_t wfm,
@@ -2007,13 +2010,12 @@ static __attribute__((noinline)) void fx_channel_run(struct fx_channel *x, int16
     const uint16_t *wm = fx_wave[wfm], *wc = fx_wave[wfc];
     const int16_t *em = fx_exp + (am << 3), *ec = fx_exp + (ac << 3);
     uint16_t sh = (uint16_t)(9 - fb);
-    im <<= 7;
-    ic <<= 7;
 #if FM_EFFECT_FIXES
-    if (fb) {
-        im /= 3;                    /* a chip sample's (im is three of them) */
-    }
+    im = fb ? im << 7 : (im * 3) << 7;  /* im a chip sample's: with feedback the loop's step */
+#else
+    im <<= 7;
 #endif
+    ic <<= 7;
 #ifdef FM_EFFECT_ASM
 #if !FM_EFFECT_FIXES
     fx_run_asm(x, mix, m, wm, wc, em, ec, im, ic, sh, (uint32_t)((fb != 0) * 2 + cnt));
@@ -2048,7 +2050,7 @@ static __attribute__((noinline)) void fx_channel_run(struct fx_channel *x, int16
  * its own sample (fm_effect renders up to it). Faster rates step every
  * envelope cycle and keep eg_advance's average. fx_slow: the operator's rate
  * now, 0 if not slow. */
-static uint8_t fx_slow(const struct op *o, const uint8_t *opl, uint8_t off, uint8_t ks)
+static inline __attribute__((always_inline)) uint8_t fx_slow(const struct op *o, const uint8_t *opl, uint8_t off, uint8_t ks)
 {
     uint8_t ad = opl[0x60 + off], sr = opl[0x80 + off];
     uint8_t reg = o->gen == ATTACK ? ad >> 4 : o->gen == DECAY ? ad & 15
@@ -2058,7 +2060,7 @@ static uint8_t fx_slow(const struct op *o, const uint8_t *opl, uint8_t off, uint
 }
 
 /* The first envelope-timer value >= t where slow rate `rate` steps. */
-static uint32_t fx_next(uint8_t rate, uint32_t t)
+static inline __attribute__((always_inline)) uint32_t fx_next(uint8_t rate, uint32_t t)
 {
     uint8_t hi = rate >> 2, lo = rate & 3, n;
     uint32_t best = ~0u;
@@ -2088,20 +2090,21 @@ static void fx_step(struct op *o, const uint8_t *opl, uint8_t off)
     o->acc = 0;
 }
 
-static uint8_t fx_ks(const uint8_t *opl, uint8_t c, uint8_t off)
+static inline __attribute__((always_inline)) uint8_t fx_ks(const uint8_t *opl, uint8_t c, uint8_t off)
 {
     uint8_t b0 = opl[0xb0 + c], ksv = (uint8_t)(((b0 >> 2) & 7) << 1 | ((opl[0xa0 + c] | (b0 & 3) << 8) >> 9 & 1));
     return (opl[0x20 + off] & 0x10) ? ksv : ksv >> 2;
 }
 
-/* The written channels' operators not slow, advanced dt/256 field. */
-static void fx_eg(struct op *fop, const uint8_t *opl, uint16_t used, uint32_t dt)
+/* The written channels' operators not slow, advanced dt/256 field; eks: each operator's key
+ * scale (fx_ks), kept from the last writes. */
+static void fx_eg(struct op *fop, const uint8_t *opl, uint16_t used, uint32_t dt, const uint8_t *eks)
 {
     uint8_t c, k2;
     for (c = 0; c < 9; ++c) {
         if (!(used >> c & 1)) continue;
         for (k2 = 0; k2 < 2; ++k2) {
-            uint8_t off = (uint8_t)(op_off[c] + 3 * k2), ks = fx_ks(opl, c, off);
+            uint8_t off = (uint8_t)(op_off[c] + 3 * k2), ks = eks[2 * c + k2];
 #if FM_EFFECT_ATTACK_END
             struct op *o = &fop[2 * c + k2];
             if (!fx_slow(o, opl, off, ks)) {
@@ -2141,7 +2144,7 @@ uint32_t fm_effect(const uint8_t *opl0, const struct fm_write *w, uint32_t n, in
     uint16_t used = 0, c, silent = 0x1ff;
 #else
     uint16_t used = 0, c, silent = 0x1ff, channels = 0;
-    uint8_t osh;
+    uint8_t osh, eks[18];
 #endif
     uint32_t i = 0, tick, frac = 0, k = 0, len = 0, last = n ? w[n - 1].tick : 0, peak = 1, p = 1;
     /* per 20 ms window the sum of |sample| (the end's level), filled as the peak is found */
@@ -2178,7 +2181,7 @@ uint32_t fm_effect(const uint8_t *opl0, const struct fm_write *w, uint32_t n, in
     }
     i = 0;
     for (tick = 0; tick <= last + FX_TAIL_TICKS && k < max; ++tick) {
-        uint32_t m_n, s;
+        uint32_t m_n;
         int audible = 0;
 #if FM_EFFECT_FIXES
 #if FX_CHIP_NUM % 2 == 0 && defined(FM_EFFECT_CHIP_NUM)
@@ -2188,7 +2191,13 @@ uint32_t fm_effect(const uint8_t *opl0, const struct fm_write *w, uint32_t n, in
         uint32_t s0 = tick * FX_CHIP_NUM / FX_CHIP_DEN, s1 = (2 * tick + 1) * FX_CHIP_NUM / (2 * FX_CHIP_DEN),
                  sn = (tick + 1) * FX_CHIP_NUM / FX_CHIP_DEN;   /* chip samples */
 #endif
-        fx_eg(fop, opl, used, carry);   /* the last tick's second half, before its writes */
+        if (!tick) {
+            for (c = 0; c < 9; ++c) {
+                eks[2 * c] = fx_ks(opl, (uint8_t)c, op_off[c]);
+                eks[2 * c + 1] = fx_ks(opl, (uint8_t)c, (uint8_t)(op_off[c] + 3));
+            }
+        }
+        fx_eg(fop, opl, used, carry, eks);  /* the last tick's second half, before its writes */
 #endif
         for (; i < n && w[i].tick == tick; ++i) {
             uint8_t r = w[i].reg, v = w[i].value;
@@ -2212,12 +2221,22 @@ uint32_t fm_effect(const uint8_t *opl0, const struct fm_write *w, uint32_t n, in
 #if !FM_EFFECT_FIXES
         uint32_t step = dacc >> 16;
 #else
+        for (c = 0; c < 9; ++c) {
+            if (!(used >> c & 1)) continue;
+            eks[2 * c] = fx_ks(opl, (uint8_t)c, op_off[c]);
+            eks[2 * c + 1] = fx_ks(opl, (uint8_t)c, (uint8_t)(op_off[c] + 3));
+        }
         /* the envelope at the tick's middle: half the tick now, the rest at the next */
-        fx_eg(fop, opl, used, (dacc >> 16) >> 1);
+        fx_eg(fop, opl, used, (dacc >> 16) >> 1, eks);
         carry = (dacc >> 16) - ((dacc >> 16) >> 1);
 #endif
         dacc &= 0xffff;
-        for (s = 0; s < m_n; ++s) buf[k + s] = 0;
+        {                           /* cleared a longword at a time */
+            int16_t *z = buf + k, *ze = z + m_n;
+            if (((uintptr_t)z & 2) && z < ze) *z++ = 0;
+            for (; z + 2 <= ze; z += 2) *(uint32_t *)z = 0;
+            if (z < ze) *z = 0;
+        }
 #if FM_EFFECT_FIXES
         /* the chip's LFOs at the tick's middle, its timer from 0 at tick 0
          * (Nuked's: tremolo a 210-step triangle every 64 chip samples, depth
@@ -2241,7 +2260,7 @@ uint32_t fm_effect(const uint8_t *opl0, const struct fm_write *w, uint32_t n, in
                 uint8_t off = (uint8_t)(mo + 3 * k2);
                 eg_advance(&fop[2 * c + k2], opl, off, (opl[0x20 + off] & 0x10) ? ksv : ksv >> 2, step);
 #else
-            uint8_t ksm = fx_ks(opl, (uint8_t)c, mo), ksc = fx_ks(opl, (uint8_t)c, co);
+            uint8_t ksm = eks[2 * c], ksc = eks[2 * c + 1];
             int16_t range = (int16_t)((fnum >> 7) & 7);    /* vibrato: Nuked's f_num offset */
             if (!(vibpos & 3)) range = 0;
             else if (vibpos & 1) range >>= 1;
@@ -2249,7 +2268,7 @@ uint32_t fm_effect(const uint8_t *opl0, const struct fm_write *w, uint32_t n, in
             if (vibpos & 4) range = (int16_t)-range;
             uint32_t bm = (uint32_t)((fnum + (opl[0x20 + mo] & 0x40 ? range : 0)) << block) >> 1;
             uint32_t bc = (uint32_t)((fnum + (opl[0x20 + co] & 0x40 ? range : 0)) << block) >> 1;
-            uint32_t im = 3 * (bm * mt[opl[0x20 + mo] & 15] >> 1), ic = 3 * (bc * mt[opl[0x20 + co] & 15] >> 1);
+            uint32_t im = bm * mt[opl[0x20 + mo] & 15] >> 1, ic = 3 * (bc * mt[opl[0x20 + co] & 15] >> 1);
             /* the tick in segments up to each slow step (output sample j is chip sample 3 (k + j)) */
             uint32_t t = s0 >> 1, te = sn >> 1, pos = 0;
             for (;;) {
@@ -2287,14 +2306,29 @@ uint32_t fm_effect(const uint8_t *opl0, const struct fm_write *w, uint32_t n, in
                            (c0 >> 1) & 7, cnt);
 #endif
         }
-        for (s = 0; s < m_n; ++s) {
-            int32_t v = buf[k + s];
-            uint32_t a = (uint32_t)(v < 0 ? -v : v);
-            if (a > peak) peak = a;
-            wsum += a;
-            if (++wn == FX_WINDOW && nw < FX_WINDOWS) {
-                wins[nw++] = wsum;
-                wsum = wn = 0;
+        {                           /* the peak, and |sample| summed per window */
+            const int16_t *b = buf + k;
+            uint32_t left = m_n;
+            while (left) {
+                uint32_t run = nw < FX_WINDOWS ? FX_WINDOW - wn : left, j;
+                if (run > left) run = left;
+#ifdef FM_EFFECT_ASM
+                wsum += fx_peak_asm(b, run, &peak);
+                b += run;
+                (void)j;
+#else
+                for (j = run; j; --j) {
+                    int16_t v = *b++;
+                    uint16_t a = (uint16_t)(v < 0 ? -v : v);
+                    if (a > peak) peak = a;
+                    wsum += a;
+                }
+#endif
+                left -= run;
+                if (nw < FX_WINDOWS && (wn += run) == FX_WINDOW) {
+                    wins[nw++] = wsum;
+                    wsum = wn = 0;
+                }
             }
         }
         k += m_n;
@@ -2330,18 +2364,22 @@ uint32_t fm_effect(const uint8_t *opl0, const struct fm_write *w, uint32_t n, in
             for (k = cut; k < len; ++k) buf[k] = (int16_t)(buf[k] * (int32_t)(len - k) / (int32_t)fade);
 #endif
         }
+        /* |sample| <= peak: the 8-bit result within +-127; a 16-bit scale (a peak of 255 or
+         * more) multiplies word by word */
         int32_t scale = (int32_t)((127L << 16) / (int32_t)peak);
-        uint32_t end = 0;
-        for (k = 0; k < len; ++k) {
 #if !FM_EFFECT_FIXES
-            int32_t q = (buf[k] * scale) >> 16;
+#define FX_ROUND 0
 #else
-            int32_t q = (buf[k] * scale + 0x8000) >> 16;   /* rounded: a floor biased a quiet tail half a step */
+#define FX_ROUND 0x8000             /* rounded: a floor biased a quiet tail half a step */
 #endif
-            out[k] = (int8_t)(q > 127 ? 127 : q < -128 ? -128 : q);
-            if (q) end = k + 1;
+        if (scale <= 0x7fff) {
+            int16_t sw = (int16_t)scale;
+            for (k = 0; k < len; ++k) out[k] = (int8_t)(((int32_t)buf[k] * sw + FX_ROUND) >> 16);
+        } else {
+            for (k = 0; k < len; ++k) out[k] = (int8_t)((buf[k] * scale + FX_ROUND) >> 16);
         }
-        len = end;
+#undef FX_ROUND
+        while (len && !out[len - 1]) --len;
     }
 #if !FM_EFFECT_FIXES
     *level = peak;

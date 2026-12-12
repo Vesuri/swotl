@@ -36,7 +36,7 @@ TOOLS = Path(os.environ.get("AMIGA_TOOLCHAIN") or Path.home() / ".local/opt") / 
 PLANTS = {
     "mask": ("\tand.w\t#$3ff,d3\n", "\tand.w\t#$1ff,d3\n"),
     "feedback": ("\tasr.l\td6,d7\n", "\tasr.l\td6,d7\n\tadd.l\td7,d7\n"),
-    "history": ("\tmovea.l\td2,a5\n", "\tnop\n"),
+    "history": ("\tadd.l\t\\2,d7\n", "\tnop\n"),   # the older output left out of the feedback sum (2e92835 keeps it in a5/a6)
 }
 HARNESS = r'''
 #include "fm_paula.h"

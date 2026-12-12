@@ -186,7 +186,7 @@ def main():
     p.add_argument('--fast', type=int, default=8192, help='host Fast RAM in KiB')
     p.add_argument('--z3', type=int, default=0, help='Zorro III Fast RAM in KiB (needs --cpu 68030 or later)')
     p.add_argument('--cpu', default='68020')
-    p.add_argument('--ticks', type=int, default=3000, help='WHDLoad TIMEOUT in PAL fields (run)')
+    p.add_argument('--ticks', type=int, default=6000, help='WHDLoad TIMEOUT in PAL fields (run); 6000 since 1.7: the EGA first start renders its effects for about 1,160 fields (user 2026-12-12)')
     p.add_argument('--no-preload', action='store_true')
     p.add_argument('--option', action='append', default=[], help='extra WHDLoad option, e.g. FILELOG')
     p.add_argument('--seconds', type=int, default=600, help='host safety ceiling')

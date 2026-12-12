@@ -13,9 +13,11 @@
  * field arrives starts at the next interrupt (late). A restart's steps run from its start, a
  * continuing command's from its vertical blank, a quarter of a field each (the last held).
  *
- * A key-on's time is the tick its delivery ran in: rt_opl_keyon_at stamps count IRQ0
+ * A key-on's time is the tick its delivery was owed at: rt_opl_keyon_at stamps count IRQ0
  * deliveries, which fall behind the ticks while the runtime holds or posts them; po_tick
- * records rt_irq0_runs and the time at each tick's entry, and a stamp finds the tick it ran in.
+ * records the deliveries owed (rt_irq0_owed: run, and posted not yet taken) and the time at each
+ * tick's entry, and a stamp finds the tick it was posted at, so a tick held by a service and
+ * run a tick later starts its notes on the beat. (Given rt_irq0_runs instead, the tick it ran in.)
  * Time is the beam's: fields since po_start and the line within the field (VPOSR's V8 and
  * VHPOSR's line, 0-312 PAL, 0-262 NTSC with fm_ntsc).
  *
