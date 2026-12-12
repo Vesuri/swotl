@@ -145,6 +145,19 @@ whdload.de archive. Sibling shape:
   (`4c19b61`, identical generated output). Audits (validation scope): `make release`,
   `smoke-release`, `test-release-installer`, `test_whdload.py --mode run` and `--ocs`; `make
   github-release`'s `release-check`.
+- SWOTL 1.7 (11.12.2026, built from `3c6aee1`): `SWotL-1.7.lha` 597,700 bytes, SHA-256
+  `7df73759138d0eeab24a61c2fbd600a38fb9cb8d7ce12126c621051281e590f1`; `SWotL-1.7-whdload.lha`
+  39,384 bytes, `ca80c28b85130a0ff50081470b9a2d1733b6d75af0b64186143fb399dc79a288`; exe
+  `cf867c3b4d774c24f82a8b90b6977cb93f3db3dee56fa573b9856c3ba62d1d19` (1,484,592 bytes); slaves
+  `SWotL.slave` `ce9fb16824163b50490cb86021268afb85f230b09bbc48ae16a4bbd294607249`,
+  `SWotL512K.slave` `2b29f335f4877bdd0fa5e340ee5d0ebc31b59eb970dbe820ac5360302b0a7de3`; helper
+  `1b592b853217e2456aacfa4ad26534bd23a5b479dc5d713604d7beab34952e7b`. Code since 1.6:
+  AmigaXDev's shared FM audio (`ededdcc` .. `509f123`, AmigaXDev 2e92835; gates there; user
+  approved by ear in AmigaXDev); slaves' Fast `$450000` (`cebc503`: EGA effects fit again);
+  first-start effect render 1,137 fields (accepted; WHDLoad run test default 6000 fields).
+  Audits (validation scope): `make release`, `smoke-release`, `test-release-installer`,
+  `test_whdload.py --mode run` and `--ocs`; WHDLoad on A1200/68030 MMU, A3000, A500+ at
+  `$450000` (`cebc503`); `make github-release`'s `release-check`.
 
 ## Package layout (converged)
 
