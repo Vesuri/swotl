@@ -556,7 +556,46 @@ static uint16_t rate8(uint32_t period, uint8_t lg)
  * 6's pair (connection 1: the carrier alone), the hi-hat channel 7's modulator, the snare its
  * carrier, the tom channel 8's modulator, the top cymbal its carrier; the hi-hat, snare and
  * cymbal phases from the hi-hat's and cymbal's phase bits and the noise LFSR; each output twice
- * a channel's. */
+ * a channel's. A Paula voice tops out at one channel's peak, so the doubling is in the sample:
+ * rendered at four times its peak through a soft clip (drum_sat), the doubling and as much
+ * again to make up in loudness for the peaks a voice can't play (by ear the nearest the chip);
+ * the volume a channel's level (the melodic voices' scale untouched). */
+/* 127 tanh(x / 127): a drum sample at four times its peak, its magnitude x 0-508 */
+static const uint8_t drum_sat[509] = {
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+    16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 29, 30,
+    31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 41, 42, 43, 44, 45,
+    46, 47, 48, 48, 49, 50, 51, 52, 53, 53, 54, 55, 56, 57, 58, 58,
+    59, 60, 61, 61, 62, 63, 64, 64, 65, 66, 67, 67, 68, 69, 69, 70,
+    71, 72, 72, 73, 74, 74, 75, 76, 76, 77, 77, 78, 79, 79, 80, 81,
+    81, 82, 82, 83, 83, 84, 85, 85, 86, 86, 87, 87, 88, 88, 89, 89,
+    90, 90, 91, 91, 92, 92, 93, 93, 94, 94, 95, 95, 95, 96, 96, 97,
+    97, 98, 98, 98, 99, 99, 100, 100, 100, 101, 101, 101, 102, 102, 102, 103,
+    103, 104, 104, 104, 104, 105, 105, 105, 106, 106, 106, 107, 107, 107, 108, 108,
+    108, 108, 109, 109, 109, 109, 110, 110, 110, 110, 111, 111, 111, 111, 112, 112,
+    112, 112, 112, 113, 113, 113, 113, 114, 114, 114, 114, 114, 114, 115, 115, 115,
+    115, 115, 116, 116, 116, 116, 116, 116, 117, 117, 117, 117, 117, 117, 117, 118,
+    118, 118, 118, 118, 118, 118, 119, 119, 119, 119, 119, 119, 119, 119, 120, 120,
+    120, 120, 120, 120, 120, 120, 120, 120, 121, 121, 121, 121, 121, 121, 121, 121,
+    121, 121, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 123,
+    123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123,
+    124, 124, 124, 124, 124, 124, 124, 124, 124, 124, 124, 124, 124, 124, 124, 124,
+    124, 124, 124, 124, 124, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125,
+    125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125, 125,
+    125, 125, 125, 125, 125, 125, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126,
+    126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126,
+    126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126,
+    126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126,
+    126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 126, 127, 127, 127, 127,
+    127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127,
+    127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127,
+    127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127,
+    127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127,
+    127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127,
+    127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127,
+    127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127
+};
+#define DRUM_LOUD(a) ((uint16_t)((a) > 32 ? (a) - 32 : 0))   /* its level for a voice: doubled, as heard */
 #define DRUM_CHUNK 32               /* samples an envelope step */
 #define DRUM_MAX 8192               /* samples at most: 0.49 s */
 #define DRUM_END 213                /* 40 dB under its peak: the 8-bit step's */
@@ -576,7 +615,7 @@ FM_ALIGNED static const uint8_t *drum_opl;
 static uint8_t drum_one, drum_n;
 FM_ALIGNED static const int8_t *drum_src[5];
 FM_ALIGNED static uint16_t drum_srclen[5];
-FM_ALIGNED static uint16_t drum_gain[5];
+FM_ALIGNED static uint32_t drum_gain[5];      /* 17.15: past 1 when they sum past a voice's peak */
 static uint16_t drum_period, drum_spf;
 FM_ALIGNED static uint32_t drum_dt;         /* envelope per DRUM_CHUNK samples: 1/256 field, 16.16 */
 
@@ -651,7 +690,7 @@ static uint16_t drum_render(int8_t *dst, uint16_t len_max, uint16_t bytes, uint8
     uint16_t len, i, a, am = 0, lm;
     uint32_t inc = op_inc(opl, on), ihh = op_inc(opl, 14), itc = op_inc(opl, 17), im = op_inc(opl, 12);
     uint32_t ph = 0, phh = 0, ptc = 0, pm = 0, dacc = 0, noise = 1;
-    int32_t scale = (int32_t)((127u << 16) / (3u * linear_exp[0]));
+    int32_t scale = (int32_t)((508u << 16) / (3u * linear_exp[0]));     /* four times the peak */
     int16_t p1 = 0, p2 = 0;
     o.rout = om.rout = 0x1ffu << 8;
     o.acc = om.acc = 0;
@@ -707,7 +746,8 @@ static uint16_t drum_render(int8_t *dst, uint16_t len_max, uint16_t bytes, uint8
                         ph += inc;
                     }
                 }
-                *dst++ = (int8_t)((sum * scale) >> 16);
+                sum = (sum * scale) >> 16;
+                *dst++ = (int8_t)(sum < 0 ? -drum_sat[-sum > 508 ? 508 : -sum] : drum_sat[sum > 508 ? 508 : sum]);
             }
         }
         dacc += drum_dt;
@@ -731,7 +771,8 @@ static void drum_mix(int8_t *dst, uint16_t bytes)
         for (k = 0; k < drum_n; ++k) {
             if (i < drum_srclen[k]) sum += drum_src[k][i] * (int32_t)drum_gain[k];
         }
-        dst[i] = (int8_t)(sum >> 15);
+        sum >>= 15;
+        dst[i] = (int8_t)(sum > 127 ? 127 : sum < -128 ? -128 : sum);
     }
 }
 
@@ -1260,7 +1301,7 @@ static void drum_strike(const uint8_t *opl, uint8_t m)
         drum.rel[b] = op_level(&z, opl, drum_op[b]);
         if (drum.rel[b] > 0x1ff) drum.rel[b] = 0x1ff;
         if (drum.rel[b] < lo) lo = drum.rel[b];
-        p += 2u * linear_exp[drum.rel[b] << 3];
+        p += linear_exp[drum.rel[b] << 3];     /* the doubling is the sample's (drum_sat) */
     }
     for (b = 0; b < 5; ++b) {
         if (m >> b & 1) drum.rel[b] = (uint16_t)(drum.rel[b] - lo);
@@ -1425,7 +1466,7 @@ static void drum_cmd(struct fm_voice *v, uint8_t i, const uint8_t *opl)
         int16_t slot = -1;
         uint16_t len[5], one_bytes = 0;
         uint8_t b, n = 0;
-        uint32_t h1 = 2166136261u, h2 = 0x2545f491u, p = 0;
+        uint32_t h1 = 2166136261u, h2 = 0x2545f491u, p = 0, pa = 0, boost = 256;
         uint64_t key;
         drum.hit = 0;
         for (b = 0; b < 5; ++b) {
@@ -1436,10 +1477,18 @@ static void drum_cmd(struct fm_voice *v, uint8_t i, const uint8_t *opl)
             one_bytes = len[n];
             drum.rel[b] = (uint16_t)((drum.rel[b] + 2) & ~3u);   /* 0.75 dB steps */
             p += linear_exp[drum.rel[b] << 3];
+            {
+                uint16_t ab = (uint16_t)(drum.base + drum.rel[b]);
+                pa += linear_exp[(ab < 0x3ff ? ab : 0x3ff) << 3];
+            }
             h1 = fnv(fnv(h1, (uint8_t)(key >> 32)), (uint8_t)drum.rel[b]);
             h2 = fnv(fnv(fnv(h2, (uint8_t)key), (uint8_t)(key >> 8)), (uint8_t)(drum.rel[b] >> 2));
             ++n;
         }
+        /* struck together past a voice's peak (each sample its doubled drum's, drum_sat): the
+         * mix their sum, clipped, at full volume; not their average */
+        if (pa > linear_exp[0]) boost = (pa << 8) / linear_exp[0];
+        h1 = fnv(h1, (uint8_t)(boost >> 4));
         drum.data = 0;
         drum.bytes = 0;
         if (b < 5) {
@@ -1455,7 +1504,7 @@ static void drum_cmd(struct fm_voice *v, uint8_t i, const uint8_t *opl)
                 for (n = 0, b = 0; b < 5; ++b) {
                     if (!(drum.mask >> b & 1)) continue;
                     drum_srclen[n] = len[n];
-                    drum_gain[n] = (uint16_t)(((uint32_t)linear_exp[drum.rel[b] << 3] << 15) / p);
+                    drum_gain[n] = ((((uint32_t)linear_exp[drum.rel[b] << 3] << 15) / p) * boost) >> 8;
                     if (len[n] > bytes) bytes = len[n];
                     ++n;
                 }
@@ -1695,7 +1744,8 @@ void fm_field(const uint8_t *opl, const uint8_t *keyon, uint16_t mute_mask, stru
         drum_strike(opl, struck);
         for (i = 0; i < 6; ++i) drum.shadow[i] = ops[12 + i];
         drum.hit = newkey[FM_DRUMS] = 1;
-        drum.vol = att[FM_DRUMS] = drum.att;
+        drum.vol = drum.att;
+        att[FM_DRUMS] = DRUM_LOUD(drum.att);
     } else if (drum.fields) {
         uint16_t live = 0xffff, held_lv = 0xffff, a;
         uint8_t b;
@@ -1716,7 +1766,7 @@ void fm_field(const uint8_t *opl, const uint8_t *keyon, uint16_t mute_mask, stru
             if (a < held_lv) held_lv = a;
         }
         drum.vol = (uint16_t)(drum.att + (live > held_lv ? live - held_lv : 0));
-        a = (uint16_t)(drum.att + (live > drum.base ? live - drum.base : 0));
+        a = DRUM_LOUD(drum.att + (live > drum.base ? live - drum.base : 0));
         for (i = 0; i < FM_VOICES; ++i) {
             if (voice_ch[i] == FM_DRUMS) att[FM_DRUMS] = a;
         }
@@ -2312,7 +2362,7 @@ uint32_t fm_effect(const uint8_t *opl0, const struct fm_write *w, uint32_t n, in
             while (left) {
                 uint32_t run = nw < FX_WINDOWS ? FX_WINDOW - wn : left, j;
                 if (run > left) run = left;
-#ifdef FM_EFFECT_ASM
+#if defined(FM_EFFECT_ASM) && FM_EFFECT_FIXES
                 wsum += fx_peak_asm(b, run, &peak);
                 b += run;
                 (void)j;
