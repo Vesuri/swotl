@@ -761,6 +761,7 @@ static uint16_t drum_render(int8_t *dst, uint16_t len_max, uint16_t bytes, uint8
     return len;
 }
 
+#if FM_RHYTHM
 /* Drum samples struck together: mixed at their gains, silent past each one's end. */
 static void drum_mix(int8_t *dst, uint16_t bytes)
 {
@@ -775,6 +776,8 @@ static void drum_mix(int8_t *dst, uint16_t bytes)
         dst[i] = (int8_t)(sum > 127 ? 127 : sum < -128 ? -128 : sum);
     }
 }
+
+#endif
 
 /* Render key fields: wf_c 0-1, wf_m 2-3, mult_c 4-7, mult_m 8-11, fb 12-14,
  * cnt 15, modulator level 16-24 (0.1875 dB units), log2 samples per period 25-28;
@@ -794,11 +797,13 @@ static __attribute__((noinline)) void render(int8_t *dst, uint64_t key, uint16_t
     /* Keep synthesis phase across timbre changes; do not rotate each loop. */
     uint16_t r8 = (uint16_t)((key >> RATE8) & 0xff);
     ++fm_renders;
+#if FM_RHYTHM
     if (key >> 63) {
         if (drum_one < 5) drum_render(dst, DRUM_MAX, bytes, drum_one);
         else drum_mix(dst, bytes);
         return;
     }
+#endif
     if (fb && r8) {
         uint16_t mo = (uint16_t)((key >> ADD_MOD) & 511), co = (uint16_t)((key >> ADD_CAR) & 511);
         const uint16_t *lo = linear_exp + ((uint32_t)mo << 3), *lc = linear_exp + ((uint32_t)co << 3);
