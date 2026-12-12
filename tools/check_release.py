@@ -99,8 +99,8 @@ def check_archive(archive, expected, blocks):
         flags = struct.unpack_from('>H', slave, header + 14)[0]
         assert flags & 0x32 == 0x12, name + ' must set NoError and Req68020, not ReqAGA'
         assert struct.unpack_from('>I', slave, header + 16)[0] == chip, f'{name}: expected {chip >> 10} KiB Chip'
-        assert struct.unpack_from('>I', slave, header + 32)[0] == 0x4C0000, \
-            name + ': expected 4.25 MiB game plus 512 KiB Kickstart'
+        assert struct.unpack_from('>I', slave, header + 32)[0] == 0x4D0000, \
+            name + ': expected 4.3125 MiB game ($450000 since 1.7) plus 512 KiB Kickstart'
         assert slave[header + 31] == 0x5f, 'Help must be the quit key'
         # ws_DontCache (+28, relative to the header): files read once at start stay out of the file cache.
         dont = struct.unpack_from('>h', slave, header + 28)[0]
