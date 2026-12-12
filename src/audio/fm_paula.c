@@ -612,10 +612,12 @@ FM_ALIGNED static const uint8_t drum_bit[6] = {4, 4, 0, 3, 2, 1};
 /* what the render callback makes: a drum alone (drum_one < 5) from drum_opl, else drum_n
  * samples mixed at their gains (1.15) */
 FM_ALIGNED static const uint8_t *drum_opl;
+#if FM_RHYTHM
 static uint8_t drum_one, drum_n;
 FM_ALIGNED static const int8_t *drum_src[5];
 FM_ALIGNED static uint16_t drum_srclen[5];
 FM_ALIGNED static uint32_t drum_gain[5];      /* 17.15: past 1 when they sum past a voice's peak */
+#endif
 static uint16_t drum_period, drum_spf;
 FM_ALIGNED static uint32_t drum_dt;         /* envelope per DRUM_CHUNK samples: 1/256 field, 16.16 */
 
@@ -634,7 +636,9 @@ struct drum {
     struct op shadow[6];            /* operators 12-17 as if held since the strike */
 };
 FM_ALIGNED static struct drum drum;
+#if FM_RHYTHM
 FM_ALIGNED static uint16_t drum_bytes[CACHE];
+#endif
 /* The kit (fm_drum_kit): its sounds' keys and samples, rendered at startup and kept. */
 FM_ALIGNED static uint64_t kit_key[FM_DRUM_KIT_MAX];
 FM_ALIGNED static const int8_t *kit_data[FM_DRUM_KIT_MAX];
@@ -1411,6 +1415,7 @@ uint16_t fm_drum_kit(const struct fm_drum_patch *kit, uint16_t n, int8_t *store,
     return kit_n;
 }
 
+#if FM_RHYTHM
 /* Drum b's sample: the kit's, else the cache's (rendered if not cached, *slot its slot);
  * *key its key. 0 none. */
 static const int8_t *drum_sample(const uint8_t *opl, uint8_t b, uint16_t *bytes, int16_t *slot, uint64_t *key)
@@ -1537,6 +1542,7 @@ static void drum_cmd(struct fm_voice *v, uint8_t i, const uint8_t *opl)
     v->period = drum_period;
     v->volume = voltab[drum.vol < ATT_SILENT ? drum.vol : ATT_SILENT - 1];
 }
+#endif
 
 /* Prefer a continuing note within 3 dB, independently of its physical voice. */
 static int8_t choose_channel(int16_t *score, uint8_t first, uint8_t last)
@@ -1909,9 +1915,12 @@ publish_voices:
             voice[i].volume = 0;
             continue;
         }
+#if FM_RHYTHM
         if (best == FM_DRUMS) {
             drum_cmd(&voice[i], i, opl);
-        } else {
+        } else
+#endif
+        {
             voice_cmd(&voice[i], i, opl, best, att[best], opatt[best]);
             if (steps_on) {
                 step_env(opl, (uint8_t)best);
