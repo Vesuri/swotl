@@ -71,8 +71,8 @@ Music stays enabled through the FM re-hoster in both effect modes.
   Steps 0: the smoother attacks are not worth their flight cost (user 2026-12-11). In I/O
   windows the same calls from Exec's VERTB chain and a software interrupt. Voices 0, 3 left,
   1, 2 right. Alt-S, Alt-E and pause are SPAZ's own key-offs. Cost (`tools/ab_runs.py
-  flight`, 68020, frames 10-60): 255.6 ms a frame with the old copy, 262.0 with the shared
-  audio at bf41cd6 (+2.5%; 2615173 262.4, b3ab791 263.6-264.0, 55d5c0f 264.0, 5b2afe8 265.2, 090fb2b and 0cd405e 266.8, 2ce8ff8 and f0ccbae 268.0, b7e3412 267.6; steps 1 at 0b67007: +14.8%). `t-audio` checks Audio.cpp on the
+  flight`, 68020, frames 10-60): 255.6 ms a frame with the old copy, 261.6 with the shared
+  audio at 01dcf2b (+2.3%; bf41cd6 262.0, 2615173 262.4, b3ab791 263.6-264.0, 55d5c0f 264.0, 5b2afe8 265.2, 090fb2b and 0cd405e 266.8, 2ce8ff8 and f0ccbae 268.0, b7e3412 267.6; steps 1 at 0b67007: +14.8%). `t-audio` checks Audio.cpp on the
   linked paula_out.c (lent voice, snapshot, effects and their cache; 13 plants).
 - Key-on edges: `rt_opl_keyon` (`FM_KEYS` 15, channels 0-8 used) and their IRQ0 delivery `rt_opl_keyon_at` (`FM_SOURCES` 10) (`rt_out8`). Oracle in every host run
   (`check_opl`): AdLib writes per port and value = the reference's

@@ -45,6 +45,7 @@ static uint8_t queued;                  /* a scan due whatever the time (the sta
 FM_ALIGNED static uint32_t ring_runs[PO_RING];
 FM_ALIGNED static uint32_t ring_time[PO_RING];
 FM_ALIGNED static uint32_t last_t;    /* the newest tick's time (ring_time's, while ticks) */
+FM_ALIGNED static uint32_t gap;       /* the lines since the last tick, at this service (po_stats.max_gap) */
 static uint8_t last_keyon[FM_SOURCES];
 FM_ALIGNED static uint32_t lent_until[FM_VOICES];
 FM_ALIGNED static uint8_t live[FM_VOICES];    /* a channel's queued windows (bit w: q[w][c] not E_NONE) */
@@ -334,6 +335,9 @@ static __attribute__((noinline)) void scan(uint32_t t, uint32_t early)
                 ++po_stats.timed;
                 if (late > (int32_t)po_stats.lines_max) {
                     po_stats.lines_max = late;
+                    po_stats.max_field = vfield;
+                    po_stats.max_line = t - base;
+                    po_stats.max_gap = gap;
                 }
             }
             if (best->v.loop) {
@@ -493,7 +497,7 @@ void po_tick(uint32_t irq0_runs, uint16_t line)
         last_line = t - base;
     }
     if (ticks) {
-        early = t - last_t;
+        early = gap = t - last_t;
         early = (early < lines / 2u ? early : lines / 2u) / 2u;
     }
     ring_runs[ticks % PO_RING] = irq0_runs;
@@ -508,6 +512,7 @@ void po_tick(uint32_t irq0_runs, uint16_t line)
 void po_step(uint16_t line)
 {
     uint32_t t = now_at(line);
+    gap = t - last_t;
     if (running) {
         service(t, 0);
     }
@@ -533,6 +538,7 @@ void po_vblank(void)
     }
     if (running) {
         ++po_stats.fields;
+        gap = base - last_t;
         if (!(live[0] | live[1] | live[2] | live[3])) {
             service(base, 0);
         } else if (!fm_steps && !(restarts[0] | restarts[1] | restarts[2] | restarts[3])) {

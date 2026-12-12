@@ -82,7 +82,7 @@ speed work: [speed-plan.md](speed-plan.md).
     passed (it judges the dump only). 18 repeats clean; 1.1 never checked for alerts. Open:
     reproduce (run time and `boot/result` errors detect it), 1.1 vs 1.2, make the test fail on it.
 48. Shared FM audio cost (user 2026-12-11: reduce the gap; +3.1% accepted and pushed): flight
-    262.0 vs 255.6 ms a frame with the old copy (+2.5% at AmigaXDev bf41cd6,
+    261.6 vs 255.6 ms a frame with the old copy (+2.3% at AmigaXDev 01dcf2b,
     [sound-plan.md](sound-plan.md)). Flyby (`ab_runs.py flyby`, 500 fields): audio 30.0k ->
     32.6k cycle units a field; `fm_field` + `channel_levels` 12.8k -> 15.7k, the paula_out
     backend (`scan` 1.4k, `po_tick` 1.4k, `po_field` 1.5k, wait 0.7k, `po_vblank` 0.3k) vs the
