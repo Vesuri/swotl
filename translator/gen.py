@@ -118,7 +118,8 @@ PAD_ROUNDS = 64
 
 
 def symbols(elf: bytes) -> dict[str, int]:
-    """Symbol values of a big-endian ELF32 object (section offsets)."""
+    """Symbol values of a big-endian ELF32 object (section offsets): the symbols it defines,
+    not those it imports (SHN_UNDEF, value 0)."""
     shoff, = struct.unpack(">I", elf[32:36])
     shentsize, shnum = struct.unpack(">HH", elf[46:50])
     secs = [struct.unpack(">10I", elf[shoff + k * shentsize:shoff + k * shentsize + 40])
@@ -128,6 +129,9 @@ def symbols(elf: bytes) -> dict[str, int]:
         strtab = secs[sec[6]][4]
         for k in range(sec[5] // 16):
             name, value = struct.unpack(">II", elf[sec[4] + 16 * k:sec[4] + 16 * k + 8])
+            shndx, = struct.unpack(">H", elf[sec[4] + 16 * k + 14:sec[4] + 16 * k + 16])
+            if shndx == 0:                                  # SHN_UNDEF: an import
+                continue
             end = elf.index(b"\0", strtab + name)
             out[elf[strtab + name:end].decode()] = value
     return out

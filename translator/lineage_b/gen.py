@@ -130,7 +130,8 @@ PAD_ROUNDS = 64
 
 
 def symbols(elf: bytes) -> dict[str, int]:
-    """Symbol values of a big-endian ELF32 object (section offsets)."""
+    """Symbol values of a big-endian ELF32 object (section offsets): the symbols it defines,
+    not those it imports (SHN_UNDEF, value 0)."""
     shoff, = struct.unpack(">I", elf[32:36])
     shentsize, shnum = struct.unpack(">HH", elf[46:50])
     secs = [struct.unpack(">10I", elf[shoff + k * shentsize:shoff + k * shentsize + 40])
@@ -140,6 +141,9 @@ def symbols(elf: bytes) -> dict[str, int]:
         strtab = secs[sec[6]][4]
         for k in range(sec[5] // 16):
             name, value = struct.unpack(">II", elf[sec[4] + 16 * k:sec[4] + 16 * k + 8])
+            shndx, = struct.unpack(">H", elf[sec[4] + 16 * k + 14:sec[4] + 16 * k + 16])
+            if shndx == 0:                                  # SHN_UNDEF: an import
+                continue
             end = elf.index(b"\0", strtab + name)
             out[elf[strtab + name:end].decode()] = value
     return out
@@ -175,8 +179,13 @@ def pad(texts: dict[str, list[str]], stats: Counter) -> None:
                 subprocess.run([VASM, "-quiet", "-m68020", "-Felf", "-x", "-nowarn=62", "-o", "p.o",
                                 "program.s"], cwd=tmp, check=True)
                 at = symbols((Path(tmp) / "p.o").read_bytes())
-            shift, off = 0, 0
-            for f, k, r in sorted(marks, key=lambda m: at[label[m[:2]]]):
+            # a pad moves the code after it in its own section only: with units, each
+            # file's labels are offsets in its own section (4-aligned, unit_heads), so
+            # the marks are taken file by file, each with its own shift
+            shift, off, last = 0, 0, None
+            for f, k, r in sorted(marks, key=lambda m: (m[0] if emit.UNITS else "", at[label[m[:2]]])):
+                if emit.UNITS and f != last:
+                    shift, last = 0, f
                 if (at[label[(f, k)]] + shift) % 4 != r:
                     new = size[(f, k)] + 2
                     shift += new - size[(f, k)]
@@ -206,7 +215,9 @@ def unit_heads(texts: dict[str, list[str]], files: list[str],
     between files are absolute and relocated), imports of the labels it uses that another
     file or the runtime (program.s's xref) defines, and exports of its labels another file
     or the runtime's natives (emit.WALK_ALIASES) use. program.s gets its imports and
-    exports the same way. `aliases`: a file's equates of its labels
+    exports the same way. A file with aligned labels (emit.ALIGN) gets `cnop 0,4` after its
+    section line, a 4-aligned section, as pad() sizes its pads from offsets in it.
+    `aliases`: a file's equates of its labels
     (emit.Program.unit_aliases), after its section line."""
     for f, lines in aliases.items():
         texts[f][:0] = lines
@@ -226,8 +237,12 @@ def unit_heads(texts: dict[str, list[str]], files: list[str],
             at = next(k for k, x in enumerate(texts[f]) if x.startswith("\tsection\t"))
             texts[f][at:at] = head
         else:
+            # a file with aligned labels (emit.ALIGN) gets a 4-aligned section (vasm's
+            # code sections are 2-aligned; cnop raises it without bytes): its pads are
+            # sized from offsets in its section, which the link must keep mod 4
+            aligned = any(x.startswith(emit.ALIGN) for x in texts[f])
             texts[f][:0] = support.equates().rstrip("\n").split("\n") + head + [
-                f"\tsection\t.text.{f.split('.')[0].lower()},code"]
+                f"\tsection\t.text.{f.split('.')[0].lower()},code"] + (["\tcnop\t0,4"] if aligned else [])
 
 
 def write(out: Path, file: str, module: str, body: bytes) -> None:
