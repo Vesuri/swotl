@@ -116,7 +116,8 @@ provenance is in brackets.
   - `make gen` (build/gen: `.ir`, `.s`, audit; runs vasm to size the alignment pads),
     `make gen-check` (G1: byte-identical regeneration, run once by `make test`), `make lint`
     (G2). `make host`, `amiga` and `amiga-sync` need only `make gen-fresh` (headers, digests,
-    unedited shared trees; about 1 s, no regeneration).
+    unedited shared trees; about 1 s, no regeneration). A relink takes about 2 s; the
+    source-annotated listing `amiga/out/SWotL.s` (objdump -S, 101 s) only with `LISTING=1`.
   - Every check runs through the result ledger (`amigaxdev.ledger`, Makefile `RUN`; records in
     `tmp/results/`): unchanged declared inputs (`LEDGER_BASE`: annotations, port, src, tests,
     tools, tracked amiga/ files, reference tables, ref, the reference traces, the tool versions;

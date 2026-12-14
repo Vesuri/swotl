@@ -38,6 +38,9 @@ ASFLAGS  = -mcpu=68020 -g --register-prefix-optional -I"$(SDKDIR)"
 VASMFLAGS = -m68020 -Felf -quiet -x -no-opt -nowarn=62 -I"$(SDKDIR)" -Iobj
 # Generated code: vasm picks branch sizes (translator/emit.py output, never edited).
 VASMGEN  = -m68020 -Felf -quiet -x -nowarn=62
+# The source-annotated listing out/SWotL.s only on request (LISTING=1), as X-Wing's: nothing
+# reads it, and objdump -S took 101 of 103 s of a relink (MEASURED 2026-12-14).
+LISTING ?=
 LDFLAGS  = -Wl,--emit-relocs,--gc-sections,-Ttext=0,-Map=$(OUT).map
 
 # start.o first: DOS enters the first hunk at offset 0, and the link check below
@@ -209,7 +212,7 @@ $(OUT).elf: $(OBJECTS) | out verify-runtime
 	@$(OBJDUMP) -d -C --no-show-raw-insn $@ | awk '/<plat_paula_wait>:/ { f = 1; next } \
 		f && /^$$/ { exit } f && /dff006/ { w = 1 } END { exit !w }' || \
 		{ echo "Audio.cpp plat_paula_wait: no VHPOSR poll" >&2; rm -f $@; exit 1; }
-	$(OBJDUMP) --disassemble --no-show-raw-ins -S $@ > $(OUT).s 2>/dev/null || true
+	$(if $(LISTING),$(OBJDUMP) --disassemble --no-show-raw-ins -S $@ > $(OUT).s 2>/dev/null || true)
 
 $(OUT).exe: $(OUT).elf
 	elf2hunk $< $@
