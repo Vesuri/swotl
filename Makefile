@@ -246,9 +246,13 @@ LEDGER_TOOLS = --tool '$(PYTHON) -c "import sys, capstone; print(sys.version, ca
 	--tool 'cc --version' --tool '$(HOME)/.local/opt/bin/m68k-amiga-elf-gcc --version'
 # What every check may read besides the generator's output: the port's facts, the runtime and
 # platform, the harness, the reference tables, the original files and the reference traces.
-# (amiga/: its tracked files; tmp/pc-runs: the reference traces, not the runs' drawer copies.)
+# (amiga/: its tracked files; tmp/pc-runs: the reference traces and the native-routine entry
+# snapshots the compute tests read. A run's root/ (the files the game wrote, read by
+# tools/load_image.py; 103,024 files) changes only when the run is recorded again, which
+# rewrites its trace too: the trace stands for it.)
 LEDGER_BASE = --input annotations --input port --input src --input tests --input tools \
-	$(addprefix --input ,$(shell git ls-files amiga) $(wildcard tmp/pc-runs/ref-*/trace)) \
+	$(addprefix --input ,$(shell git ls-files amiga) $(wildcard tmp/pc-runs/ref-*/trace) \
+	$(wildcard tmp/pc-runs/native-*/trace)) \
 	--input reference --input ref --input tmp/pc-root --input tmp/sfx-capture.csv $(LEDGER_TOOLS)
 # RUN name, command[, extra ledger arguments]: a check of the translator or of the generated
 # program as a whole (the translator, build/gen and the host image are its inputs).
