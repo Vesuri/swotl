@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -44,6 +45,7 @@ AUDIT = image.REPO / "tests/audit.csv"
 SUPPORT = "support"
 POLLS = "poll-points.csv"
 OUTLINE = "outline-sites.csv"
+DROPPED = "compute-dropped.csv"
 FOOTPRINT = "irq-footprint.csv"
 PROGRAM = "program"  # assembly root: equates, runtime xrefs, includes, dispatch table
 OUT = image.REPO / "build/gen"
@@ -160,11 +162,19 @@ def pad(texts: dict[str, list[str]], stats: Counter) -> None:
     size = {(f, k): 0 for f, k, _ in marks}
     with tempfile.TemporaryDirectory() as tmp:
         for _ in range(PAD_ROUNDS):
-            for f, lines in texts.items():
-                (Path(tmp) / f).write_text("\n".join(lines) + "\n")
-            subprocess.run([VASM, "-quiet", "-m68020", "-Felf", "-x", "-nowarn=62", "-o", "p.o",
-                            "program.s"], cwd=tmp, check=True)
-            at = symbols((Path(tmp) / "p.o").read_bytes())
+            if emit.UNITS:
+                at = {}
+                for f in sorted({f for f, _, _ in marks}):     # each file its own unit
+                    (Path(tmp) / f).write_text("\n".join(texts[f]) + "\n")
+                    subprocess.run([VASM, "-quiet", "-m68020", "-Felf", "-x", "-nowarn=62", "-o", "p.o",
+                                    f], cwd=tmp, check=True)
+                    at.update(symbols((Path(tmp) / "p.o").read_bytes()))
+            else:
+                for f, lines in texts.items():
+                    (Path(tmp) / f).write_text("\n".join(lines) + "\n")
+                subprocess.run([VASM, "-quiet", "-m68020", "-Felf", "-x", "-nowarn=62", "-o", "p.o",
+                                "program.s"], cwd=tmp, check=True)
+                at = symbols((Path(tmp) / "p.o").read_bytes())
             shift, off = 0, 0
             for f, k, r in sorted(marks, key=lambda m: at[label[m[:2]]]):
                 if (at[label[(f, k)]] + shift) % 4 != r:
@@ -179,6 +189,45 @@ def pad(texts: dict[str, list[str]], stats: Counter) -> None:
             raise RuntimeError(f"alignment did not converge after {PAD_ROUNDS} assemblies")
     stats["aligned label"] = len(marks)
     stats["alignment missed"] = off
+
+
+IDENT = re.compile(r"[A-Za-z_]\w*")
+DEFINED = re.compile(r"^([A-Za-z_]\w*)(?::|\tequ\t)", re.M)
+COMMENT = re.compile(r";[^\n\"]*$", re.M)
+
+
+def unit_heads(texts: dict[str, list[str]], files: list[str],
+               aliases: dict[str, list[str]]) -> None:
+    """assembly_units: make each of `files` (the module files and support.s) an assembly
+    unit of its own, in place, as program.s is: the port assembles them apart and links
+    them in `files` order, program.s last; the image equals the one assembly of program.s
+    including the files in their sections (equal loaded sections and symbol values). A
+    file gets the equates, a `section` of its own (vasm sizes branches per section; calls
+    between files are absolute and relocated), imports of the labels it uses that another
+    file or the runtime (program.s's xref) defines, and exports of its labels another file
+    or the runtime's natives (emit.WALK_ALIASES) use. program.s gets its imports and
+    exports the same way. `aliases`: a file's equates of its labels
+    (emit.Program.unit_aliases), after its section line."""
+    for f, lines in aliases.items():
+        texts[f][:0] = lines
+    text = {f: "\n".join(lines) for f, lines in texts.items()}
+    defs = {f: set(DEFINED.findall(t)) for f, t in text.items()}
+    uses = {f: set(IDENT.findall(COMMENT.sub("", t))) for f, t in text.items()}
+    runtime = {x.split("\t")[2] for x in texts["program.s"] if x.startswith("\txref\t")}
+    exported = {x.split("\t")[2] for x in texts["program.s"] if x.startswith("\txdef\t")}
+    natives = {a for a, _ in emit.WALK_ALIASES}
+    for f in (*files, "program.s"):
+        others = set().union(*(defs[o] for o in text if o != f))
+        used = set().union(*(uses[o] for o in text if o != f))
+        imports = sorted((uses[f] - defs[f]) & (others | runtime) - (runtime if f == "program.s" else set()))
+        exports = sorted(defs[f] & (used | natives) - exported)
+        head = [f"\txref\t{x}" for x in imports] + [f"\txdef\t{x}" for x in exports]
+        if f == "program.s":
+            at = next(k for k, x in enumerate(texts[f]) if x.startswith("\tsection\t"))
+            texts[f][at:at] = head
+        else:
+            texts[f][:0] = support.equates().rstrip("\n").split("\n") + head + [
+                f"\tsection\t.text.{f.split('.')[0].lower()},code"]
 
 
 def write(out: Path, file: str, module: str, body: bytes) -> None:
@@ -217,13 +266,21 @@ def generate(out: Path, program: emit.Program | None = None) -> tuple[dict[str, 
     files.append("support.s")
     texts["support.s"] = support.HELPERS.rstrip("\n").split("\n")
     texts["program.s"] = (support.equates() + prog.program_text(files)).rstrip("\n").split("\n")
+    if emit.UNITS:
+        unit_heads(texts, files, {f"{m}.s": prog.unit_aliases(m) for m in per})
     pads = Counter()
     pad(texts, pads)
     total.update(pads)
-    for f in files[:-1]:
-        write(out, f, f.removesuffix(".s"), ("\n".join(texts[f]) + "\n").encode())
-    write(out, "support.s", SUPPORT, support.HELPERS.encode())
-    write(out, "program.s", PROGRAM, (support.equates() + prog.program_text(files)).encode())
+    if emit.UNITS:
+        for f in files:
+            module = SUPPORT if f == "support.s" else f.removesuffix(".s")
+            write(out, f, module, ("\n".join(texts[f]) + "\n").encode())
+        write(out, "program.s", PROGRAM, ("\n".join(texts["program.s"]) + "\n").encode())
+    else:
+        for f in files[:-1]:
+            write(out, f, f.removesuffix(".s"), ("\n".join(texts[f]) + "\n").encode())
+        write(out, "support.s", SUPPORT, support.HELPERS.encode())
+        write(out, "program.s", PROGRAM, (support.equates() + prog.program_text(files)).encode())
     # the state-block equates for the native compute rows (compute_native.s)
     write(out, "equates.i", PROGRAM, support.equates().encode())
     # sync points for the reference tracer: the reference emulator takes
@@ -236,6 +293,16 @@ def generate(out: Path, program: emit.Program | None = None) -> tuple[dict[str, 
     # differs)
     POLL_SETS.mkdir(parents=True, exist_ok=True)
     (POLL_SETS / f"{fnv(polls):016x}.csv").write_bytes(polls)
+    # the loop heads each compute row takes out of the sync set (a host lockstep
+    # defers the reference's interrupts there to the row's end); `shared`: code
+    # outside the row also reaches the head, and loses its poll there
+    (out / DROPPED).write_text("row_module,row_offset,module,offset,shared\n" + "".join(
+        f"{r[0]},0x{r[1]:05x},{m},0x{o:05x},{int((m, o) in prog.compute_shared.get(r, ()))}\n"
+        for r, hs in sorted(prog.compute_dropped.items()) for m, o in sorted(hs)))
+    shared = sum(len(hs) for hs in prog.compute_shared.values())
+    if shared:
+        print(f"compute rows: {shared} dropped loop heads also reached from outside their row "
+              f"(those callers do not poll there; {DROPPED} column shared)")
     # R27 sites for tools/outline_sites.py: jcc, its fall-through range, target,
     # the instruction after whose run the range goes
     (out / OUTLINE).write_text("label,first,last,target,ends,place,outlined\n" + "".join(

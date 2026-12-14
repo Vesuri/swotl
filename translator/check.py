@@ -25,7 +25,7 @@ HAND = ("src", "amiga")
 SOURCES = {".c", ".cc", ".cpp", ".h", ".hpp", ".s", ".asm", ".i", ".inc"}
 # The root's name stands in while the scope is empty.
 MODULES = "|".join(re.escape(m.split(".")[0])
-                   for m in dict.fromkeys(image.SCOPE + image.M.OUT_OF_SCOPE + [image.M.ROOT]))
+                   for m in dict.fromkeys([*image.SCOPE, *image.M.OUT_OF_SCOPE, image.M.ROOT]))
 # Identifiers that name a guest address: generated-label style, IDA/Ghidra style,
 # seg_off pairs, or a module name followed by an offset.
 GUEST_NAME = re.compile(

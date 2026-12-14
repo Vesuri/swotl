@@ -37,10 +37,10 @@ import re
 from collections import Counter
 from pathlib import Path
 
-from . import cfg, compute, image, port, region, smc
+from . import cfg, compute, image, port, region, sem, smc
 from .decode import Far, Imm, Mem, Rel, RtImm, decode
 from .flags import ALL, plan, transfer
-from .lower import GREG, LOADSEG, MIRROR, Ctx, LowerError, hx
+from .lower import EMS_WRITE_BITS, GREG, LOADSEG, MIRROR, SEGBIT, Ctx, LowerError, hx
 
 M = image.M
 V = port.variant
@@ -59,6 +59,9 @@ RUNTIME = ("rt_int", "rt_irq", "rt_fault", "rt_halt", "rt_trap", "rt_in8", "rt_i
 if port.OPTIONS["ems"] == "es-guard":
     RUNTIME += ("rt_ems_es", "rt_ems_seg", "rt_ems_restore", "rt_ems_ds", "rt_ems_ds_leave", "rt_irq_hold",
                 "rt_ems_es_miss", "rt_ems_ds_miss", "rt_ems_cache_es", "rt_ems_cache_ds")
+elif port.OPTIONS["ems"] == "loads" and port.variant("ems_write_bits"):
+    RUNTIME += ("rt_ems_ds_r", "rt_ems_ds_w", "rt_ems_es_r", "rt_ems_es_w", "rt_ems_ss_r", "rt_ems_ss_w",
+                "rt_irq_hold")
 else:
     RUNTIME += ("rt_ems_seg", "rt_irq_hold")
 # the VGA device lowering's (lower.py ega_*, vga_byte)
@@ -490,6 +493,8 @@ class Program:
     ovls: list = []   # stub-managed overlays (the model's overlays); set in __init__
     hle: dict = {}   # (mod, first) -> ((mod, resume), service); set from hle.csv
     compute_resumes: dict = {}  # compute hook -> its resumes (returns, root loop heads); set in __init__
+    compute_dropped: dict = {}  # compute hook -> the loop heads it takes out of the sync set
+    compute_shared: dict = {}   # compute hook -> those of them code outside the row also reaches
 
     def __init__(self, units: dict[str, cfg.Unit] | None = None, components: bool = True,
                  diagnostic_hooks: dict[tuple[str, int], int] | None = None,
@@ -555,9 +560,13 @@ class Program:
         self.frame_pops = {(r["module"], int(r["offset"], 16)) for r in image.rows("frame-pops.csv")}
         for mod, off in self.frame_pops:
             i = self.units[mod].insns.get(off) if mod in self.units else None
-            if i is None or i.op != "pop" or getattr(i.operands[0], "name", None) not in \
-                    ("ax", "bx", "cx", "dx", "si", "di", "bp"):
-                raise LowerError(f"frame-pops.csv: {mod}+{off:05X} is no pop of a general register")
+            pop = i is not None and i.op == "pop" and getattr(i.operands[0], "name", None) in \
+                ("ax", "bx", "cx", "dx", "si", "di", "bp")
+            add = i is not None and i.op == "add" and getattr(i.operands[0], "name", None) == "sp" \
+                and getattr(i.operands[1], "value", 0) >= 2
+            if not (pop or add):
+                raise LowerError(f"frame-pops.csv: {mod}+{off:05X} is no pop of a general register "
+                                 "or add sp,imm (imm at least 2)")
         self.succ: dict[tuple[str, int], list] = {}
         self.fall: dict[tuple[str, int], tuple[str, int] | None] = {}
         self.ret_sites: set[tuple[str, int]] = set()
@@ -611,6 +620,8 @@ class Program:
         self.compute_entries: dict[tuple[str, int], tuple] = {}   # row -> re-entry hooks
         self.compute_ports: dict[tuple[str, int], tuple] = {}   # row -> declared ports
         self.entry_of: dict[tuple[str, int], tuple] = {}   # re-entry -> (row, d7 index)
+        self.compute_callees: dict[tuple[str, int], tuple] = {}   # row -> callees computed in place
+        self.compute_syncs: dict[tuple[str, int], set] = {}   # row -> sync accesses admitted
         for r in image.rows("hle.csv"):
             mod, first, last = r["module"], int(r["first"], 16), int(r["last"], 16)
             u = self.units[mod]
@@ -657,6 +668,30 @@ class Program:
                 self.compute_entries[(mod, first)] = entries
                 for k, e in enumerate(entries):
                     self.entry_of[e] = ((mod, first), 1 + k)
+            if r.get('computes'):
+                # the callees of continuation-exit calls that the native computes in
+                # place: atomic to the interrupt like the row's body
+                if not r.get('exits'):
+                    raise LowerError('hle.csv: computes needs continuation exits')
+                try:
+                    callees = tuple((mod, int(x, 16)) for x in r['computes'].split())
+                except ValueError as error:
+                    raise LowerError('hle.csv: invalid computes') from error
+                if any(o not in u.insns for _, o in callees):
+                    raise LowerError('hle.csv: computed callee is no instruction')
+                self.compute_callees[(mod, first)] = callees
+            if r.get('syncs'):
+                # the owner admits these instructions' sync accesses in the row: the
+                # reference takes no interrupt inside it once re-recorded
+                if kind != 'compute':
+                    raise LowerError('hle.csv: syncs needs a compute row')
+                try:
+                    admitted = {(mod, int(x, 16)) for x in r['syncs'].split()}
+                except ValueError as error:
+                    raise LowerError('hle.csv: invalid syncs') from error
+                if any(o not in u.insns for _, o in admitted):
+                    raise LowerError('hle.csv: admitted sync access is no instruction')
+                self.compute_syncs[(mod, first)] = admitted
             if kind not in {'hook', 'compute'}:
                 raise LowerError(f'hle.csv: unknown kind {kind}')
             if r.get('ports'):
@@ -806,18 +841,43 @@ class Program:
         # also continue at a root loop head. A row with several dispatches on d7.
         # A row declared `sync` head keeps its entry, a loop head, in the sync set;
         # its poll runs before the hook, and in the sync image the native resumes
-        # there at each iteration.
+        # there at each iteration. A callee's loop head that code outside the row
+        # also reaches (a call or jump from a node outside the body) leaves the sync
+        # set too: the reference tracer counts every visit, the row's own included,
+        # which the native skips, so a kept head could not be replayed (host
+        # lockstep). Those outside callers lose their poll there; compute_shared
+        # names the heads (compute.callee_shared). compute_dropped: the heads each
+        # row takes out of the sync set.
         self.compute_resumes: dict[tuple[str, int], list] = {}
+        self.compute_dropped: dict[tuple[str, int], frozenset] = {}
+        self.compute_shared: dict[tuple[str, int], frozenset] = {}
+        self.compute_callee_nodes = {n: set().union(*(self.callee_body(c) for c in cs))
+                                     for n, cs in self.compute_callees.items()}
+        preds = compute.predecessors(self)
         for n, row in self.compute_bodies.items():
             if n in self.compute_sync_head and n not in row.loops:
                 raise LowerError(f"hle.csv: {n[0]}+{n[1]:05X} sync head: the entry is no root loop head")
-            for h in row.body & loops:
+            shared = compute.callee_shared(self, n, row.body, preds)
+            dropped = set()
+            for h in (row.body | self.compute_callee_nodes.get(n, set())) & loops:
                 if self.sync.get(h) == "loop" and not (h == n and n in self.compute_sync_head):
                     del self.sync[h]
+                    dropped.add(h)
+            self.compute_dropped[n] = frozenset(dropped)
+            self.compute_shared[n] = frozenset(dropped & shared)
+            for a in self.compute_syncs.get(n, set()) & row.body:
+                if self.sync.get(a) == "access":
+                    del self.sync[a]    # hle.csv syncs: no delivery inside the row
             if len(row.returns) + len(row.loops) > 1 or n in self.compute_entries:
                 self.compute_resumes[n] = [*row.returns, *row.loops]
         self.loop_heads = set(self.sync)
         self.liveness()
+        self.seg_w: dict = {}
+        self.seg_recheck: dict = {}
+        if EMS_WRITE_BITS:
+            self.seg_liveness()
+        elif image.rows("ems-deferred.csv"):
+            raise LowerError("ems-deferred.csv without the ems_write_bits variant (ems=\"loads\")")
         self.leaders = self.find_leaders()
         for mod, off in self.diagnostic_hooks:
             if mod not in self.units or off not in self.units[mod].insns:
@@ -1021,6 +1081,28 @@ class Program:
         self.entries.update(sw + tr)
         return list(sw) if sw else [UNKNOWN] + ([SMC] if not far and self.near_walks(mod, off) else [])
 
+    def callee_body(self, entry) -> set:
+        """hle.csv computes: a callee computed in place, its flow from the entry to
+        its returns; it may make no call, interrupt, far jump or fault, nor leave
+        resolved flow (the native stands for all of it)."""
+        seen, stack = {entry}, [entry]
+        while stack:
+            n = stack.pop()
+            if self.is_ret(n):
+                continue
+            i = self.node_insn(n)
+            if i.op in ("call", "callf", "int", "into", "jmpf", "iret", "hlt", "div", "idiv", "aam"):
+                raise LowerError(f"hle.csv computes {entry[0]}+{entry[1]:05X}: {i.op} at "
+                                 f"{n[0]}+{n[1]:05X}")
+            for x in self.succ[n]:
+                if x in (UNKNOWN, SMC) or (x != RET and x not in self.succ):
+                    raise LowerError(f"hle.csv computes {entry[0]}+{entry[1]:05X}: unresolved "
+                                     f"flow at {n[0]}+{n[1]:05X}")
+                if x != RET and x not in seen:
+                    seen.add(x)
+                    stack.append(x)
+        return seen
+
     def reach(self, t, cache: dict) -> tuple[set, set]:
         """rets reachable from entry t without entering a call (a call continues at
         its return site), and the dispatch keys (dispatch_key) of the unresolved
@@ -1215,6 +1297,128 @@ class Program:
                 if new != self.live_in[n]:
                     self.live_in[n] = new
                     changed = True
+
+    def seg_liveness(self) -> None:
+        """ems_write_bits: the segment registers (SEGBIT) a store may go through before
+        their next load, after each instruction (seg_w). Backward over the program: a
+        store through a register (sem.lift's store ops) makes it live, a load of it (a
+        put) ends it. A return continues at its return sites, an unknown transfer at
+        every entry, a cell walk or a guarded form with every register live. IRET ends
+        it: it returns into the runtime, which restores the bits with the interrupted
+        values. Nothing in a compute row's body ends it: a native keeps the outer
+        registers across the loads it stands for. The lowering passes each load's bit
+        to the runtime (lower.py putseg, rt_ems_ds_w/_r).
+
+        A load in annotations/ems-deferred.csv takes its bit without its routine's
+        returns (the pass without the RET edges): what runs after a return is the
+        caller's, and the union of every caller's would set it for all (a `mov ds,dx;
+        ret` loading the segment its caller passed, some callers storing through
+        another DS after it). Each return site such a load reaches before its next
+        load re-checks the register there when a store may follow before a return,
+        and passes it on to the next return's sites when the register is live only
+        through them (seg_recheck: lower.py ems_recheck). Only the rows: deferring
+        every load puts the compare on every return site."""
+        every = 7
+        effect = {}
+        for n in self.succ:
+            i = self.node_insn(n)
+            try:
+                ops = sem.lift(i)
+            except Exception:               # nothing known: every store, no load
+                effect[n] = (every, 0)
+                continue
+            got, stores, puts = {}, 0, 0
+            for o in ops:
+                if o.op == "get" and o.args[0] in SEGBIT:
+                    got[o.dst] = SEGBIT[o.args[0]]
+                elif o.op == "get" and o.args[0] == "cs":
+                    got[o.dst] = 0          # translated code, never the frame
+                elif o.op == "store":
+                    stores |= got.get(o.args[0], every)
+                elif o.op == "put" and o.args[0] in SEGBIT:
+                    puts |= SEGBIT[o.args[0]]
+            effect[n] = (stores, puts)
+        body = set()
+        for row in self.compute_bodies.values():
+            body |= row.body
+        entries = [e for e in self.dispatch if e in self.succ] + \
+            [(M.ROOT, o.code + e) for o in self.ovls for e in o.entries if (M.ROOT, o.code + e) in self.succ]
+        nodes = sorted(self.succ, key=lambda n: (n[0], -n[1]))
+
+        def solve(rets: bool) -> tuple[dict, dict]:
+            live_in, seg_w = dict.fromkeys(nodes, 0), {}
+            changed = True
+            while changed:
+                changed = False
+                unknown = 0
+                for e in entries:
+                    unknown |= live_in[e]
+                for n in nodes:
+                    out = 0
+                    for s in self.succ[n]:
+                        if s == RET:
+                            if rets:
+                                for r in self.ret_of[n]:
+                                    out |= live_in.get(r, every)
+                        elif s == UNKNOWN:
+                            out |= unknown
+                        elif s == SMC:
+                            out = every
+                        else:
+                            out |= live_in[s]
+                    if n in self.hle:
+                        out |= live_in[self.hle[n][0]]
+                    for r in self.compute_resumes.get(n, ()):
+                        out |= live_in[r]
+                    stores, puts = effect[n]
+                    new = stores | (out if n in body else out & ~puts)
+                    if n in self.guard_nodes:
+                        new = every
+                    seg_w[n] = out | stores
+                    if new != live_in[n]:
+                        live_in[n] = new
+                        changed = True
+            return live_in, seg_w
+
+        deferred = {(r["module"], int(r["offset"], 16)) for r in image.rows("ems-deferred.csv")}
+        for n in deferred:
+            if n not in self.succ or not effect[n][1]:
+                raise LowerError(f"ems-deferred.csv: {n[0]}+{n[1]:05X} is no segment load")
+        live_full, full = solve(True)
+        live_local, local = solve(False)
+        self.seg_w = dict(full)
+        for n in deferred:
+            self.seg_w[n] = local[n]
+        # forward from each load whose bit the returns alone set: the return
+        # sites it reaches, before its next load, where the register is live
+        for b in SEGBIT.values():
+            todo = [n for n in deferred if effect[n][1] & b and n not in body
+                    and full[n] & b and not local[n] & b]
+            seen = set()
+            while todo:
+                n = todo.pop()
+                nxt = [*self.compute_resumes.get(n, ())]
+                if n in self.hle:
+                    nxt.append(self.hle[n][0])
+                for s in self.succ[n]:
+                    if s == RET:
+                        for r in self.ret_of[n]:
+                            # a store before the next return: re-checked there; live
+                            # only through further returns: on to their sites
+                            if r not in self.succ or live_local[r] & b:
+                                self.seg_recheck[r] = self.seg_recheck.get(r, 0) | b
+                            elif live_full[r] & b:
+                                nxt.append(r)
+                    elif s == UNKNOWN:
+                        nxt += entries
+                    elif s != SMC:
+                        nxt.append(s)
+                for x in nxt:
+                    # a load of the register ends it (its own stores are in the pass)
+                    if x not in seen and x in self.succ:
+                        seen.add(x)
+                        if not (effect[x][1] & b and x not in body):
+                            todo.append(x)
 
     def components(self, enabled: bool) -> None:
         """The BP-stable components chosen by profile (annotations/bp-regions.csv)
@@ -1595,6 +1799,8 @@ class Program:
                    jump_return=(mod, off) in self.jump_returns,
                    push_call=(mod, off) in self.push_calls,
                    frame_pop=(mod, off) in self.frame_pops,
+                   ems_w=self.seg_w.get((mod, off), 7),
+                   ems_recheck=self.seg_recheck.get((mod, off), 0),
                    far_jump=(mod, off) in self.far_jumps,
                    driver_call=(mod == M.ROOT and off in self.driver_jumps) or (mod, off) in self.driver_calls,
                    ret_mismatch=RM,

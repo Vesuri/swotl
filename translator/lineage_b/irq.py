@@ -72,7 +72,7 @@ from __future__ import annotations
 import re
 import sys
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import image, irqcache, jobs, port
 from .decode import Far, Imm, Mem, Reg
@@ -454,8 +454,6 @@ class Handler:
             self.err(n, "flow outside decoded code")
             return []
         self.fp.nodes.add(n)
-        if n in prog.hle:
-            self.fp.hooks[prog.hle[n][1]].add(site(n))
         fall = (mod, off + i.size)
         p = thaw(st)
         if i.op == "iret":
@@ -1565,12 +1563,26 @@ def proof_program():
 
 _PROGRAM = None
 CACHE_EXTRA = (CC_READS, DRVSEG, LOADSEG)    # the values the proof takes from lower
+# The program's parts a handler run reads (irqcache.View): not its HLE rows, whose
+# hooks come after the run (with_hooks), so a compute row reuses the run.
+CACHE_VIEW = tuple(v for v in irqcache.VIEW if v != "hle")
 
 
-def _handler_job() -> dict:
-    """The handler's footprint as plain data (jobs.run): through irqcache.View, the
-    program's parts the cache key covers."""
-    return jobs.plain(Handler(irqcache.View(proof_program())).run())
+def with_hooks(fp: Footprint, hle: dict) -> Footprint:
+    """The footprint with the HLE hooks (hle.csv rows, service by first instruction)
+    at its nodes; `fp` is left as it was."""
+    out = replace(fp, hooks=defaultdict(set, {k: set(v) for k, v in fp.hooks.items()}))
+    for n in out.nodes:
+        if n in hle:
+            out.hooks[hle[n][1]].add(site(n))
+    return out
+
+
+def _handler_job():
+    """The handler's footprint as plain data (jobs.run), with the tables the run read
+    (irqcache.run): through irqcache.View, the program's parts the cache key covers."""
+    view = irqcache.View(proof_program(), CACHE_VIEW)  # built outside the recording
+    return irqcache.run(lambda: jobs.plain(Handler(view).run()))
 
 
 def footprint(prog, handler, gen):
@@ -1582,23 +1594,23 @@ def footprint(prog, handler, gen):
         return Main(prog, handler.entry).run()
 
     if not gen:
-        return handler.run(), main(), ""
+        return with_hooks(handler.run(), prog.hle), main(), ""
     global _PROGRAM
     _PROGRAM = prog
     code = irqcache.code_digest(sys.modules[__name__]) if irqcache.enabled() else None
-    k = data = None
+    data = None
     if code is not None:
-        k = irqcache.key(code, irqcache.program_digest(irqcache.View(prog)), handler.entry, CACHE_EXTRA)
-        data = irqcache.load(handler.entry, k)
+        digest = irqcache.program_digest(irqcache.View(prog, CACHE_VIEW))
+        data = irqcache.load(handler.entry, code, digest, CACHE_EXTRA)
     if data is None:
-        m, (data,) = jobs.run(main, [(_handler_job,)])
-        if k is not None:
-            irqcache.store(handler.entry, k, data)
+        m, ((data, reads),) = jobs.run(main, [(_handler_job,)])
+        if code is not None:
+            irqcache.store(handler.entry, code, digest, CACHE_EXTRA, reads, data)
         reused = 0
     else:
         m, reused = main(), 1
     note = f"irq cache: {reused} of 1 handler runs reused" if code is not None else "irq cache: off"
-    return jobs.restore(Footprint, data), m, note
+    return with_hooks(jobs.restore(Footprint, data), prog.hle), m, note
 
 
 class Proof:
@@ -1606,7 +1618,7 @@ class Proof:
 
     def __init__(self, prog, compute_rows=None, gen=False):
         self.prog = prog
-        self.handler = Handler(irqcache.View(prog))
+        self.handler = Handler(irqcache.View(prog, CACHE_VIEW))
         self.fp, self.main, self.cache_note = footprint(prog, self.handler, gen)
         self.compute_rows = prog.compute_rows if compute_rows is None else compute_rows
         self.errors = list(self.fp.errors)

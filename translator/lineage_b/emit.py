@@ -118,6 +118,10 @@ def walk_label(mod: str, first: int) -> str:
 
 
 # The one cell cache's entry points and data, exported to the runtime's natives.
+# assembly_units: the entry points go in their module file's unit head (unit_aliases),
+# the data stays in program.s (each file one assembly unit: an alias goes where its label is)
+WALK_CODE = ("", "_wb")
+UNITS = port.variant("assembly_units")
 WALK_ALIASES = (("smc_walk", ""), ("smc_walk_wb", "_wb"), ("smc_walk_plant", "_plant"),
                 ("smc_walk_cov", "_cov"))
 
@@ -351,6 +355,8 @@ def cs_expr(cs: int, mod: str = "") -> str:
 class Program:
     hle: dict = {}   # (mod, first) -> ((mod, resume), service); set from hle.csv
     compute_resumes: dict = {}  # compute hook -> its resumes (returns, root loop heads); set in __init__
+    compute_dropped: dict = {}  # compute hook -> the loop heads it takes out of the sync set
+    compute_shared: dict = {}   # compute hook -> those of them code outside the row also reaches
 
     def __init__(self, units: dict[str, cfg.Unit] | None = None, components: bool = True,
                  diagnostic_hooks: dict[tuple[str, int], int] | None = None,
@@ -430,6 +436,7 @@ class Program:
         self.compute_exits: dict[tuple[str, int], tuple] = {}
         self.compute_entries: dict[tuple[str, int], tuple] = {}   # row -> re-entry hooks
         self.compute_through: dict[tuple[str, int], tuple] = {}   # row -> exits it may run past
+        self.compute_stops: dict[tuple[str, int], tuple] = {}     # row -> nodes its native never runs
         # device rows: compute rows of an EGA_MODULES module whose bodies may `out` to
         # the EGA model
         self.device_rows: set[tuple[str, int]] = set()
@@ -468,6 +475,17 @@ class Program:
                 self.compute_exits[(mod, first)] = exits
                 self.compute_through[(mod, first)] = tuple(
                     e for e, x in zip(exits, r['exits'].split()) if x.endswith('+'))
+            if r.get('stops'):
+                # nodes the native never runs (compute.validate): MODULE+OFFSET each
+                if not self.compute_through.get((mod, first)):
+                    raise LowerError('hle.csv: stops need a run-through exit')
+                try:
+                    stops = tuple((m, int(o, 16)) for m, o in (x.split('+') for x in r['stops'].split()))
+                except ValueError as error:
+                    raise LowerError('hle.csv: invalid stops') from error
+                if any(m not in self.units or o not in self.units[m].insns for m, o in stops):
+                    raise LowerError('hle.csv: stop is no instruction')
+                self.compute_stops[(mod, first)] = stops
             if r.get('entries'):
                 # I10: the row resumes in its native at these instructions (after a
                 # continuation exit's call returns); the hook passes 1 + k in d7.
@@ -542,18 +560,33 @@ class Program:
                                                     self.compute_exits.get(n, ()),
                                                     self.compute_entries.get(n, ()),
                                                     through=self.compute_through.get(n, ()),
-                                                    device=n in self.device_rows)
+                                                    device=n in self.device_rows,
+                                                    stops=self.compute_stops.get(n, ()))
                                for n in self.compute_rows}
         # RC5: nothing observes a row's intermediate state, so the loop heads and
         # the sync accesses its excludes admit (`row-access`) in its body leave the
         # sync set (RC3: the references are recorded without them; the reference
         # cannot tell the entries the native declines). U8: every root return or endpoint is a resume; a native may
         # also continue at a root loop head. A row with several dispatches on d7.
+        # A callee's loop head that code outside the row also reaches leaves the
+        # sync set too: the reference tracer counts every visit, the row's own
+        # included, which the native skips, so a kept head could not be replayed
+        # (host lockstep). Those outside callers lose their poll there;
+        # compute_shared names the heads (compute.callee_shared). compute_dropped:
+        # the heads each row takes out of the sync set.
         self.compute_resumes: dict[tuple[str, int], list] = {}
+        self.compute_dropped: dict[tuple[str, int], frozenset] = {}
+        self.compute_shared: dict[tuple[str, int], frozenset] = {}
+        preds = compute.predecessors(self)
         for n, row in self.compute_bodies.items():
+            shared = compute.callee_shared(self, n, row.body, preds)
+            dropped = set()
             for h in row.body & loops:
                 if self.sync.get(h) == "loop":
                     del self.sync[h]
+                    dropped.add(h)
+            self.compute_dropped[n] = frozenset(dropped)
+            self.compute_shared[n] = frozenset(dropped & shared)
             for h in row.body:
                 if self.sync.get(h) == "row-access":
                     del self.sync[h]
@@ -924,7 +957,8 @@ class Program:
             # A compute native's walk calls and code-store bookkeeping (native-compute
             # "Code writes and the cell walk"), by surface name, not guest address.
             lab = self.cells[0][0]
-            data += [f"{a}\tequ\t{lab}{x}" for a, x in WALK_ALIASES]
+            data += [f"{a}\tequ\t{lab}{x}" for a, x in WALK_ALIASES
+                     if not (UNITS and x in WALK_CODE)]
         return code, data
 
     def region(self, mod: str, off: int) -> tuple[int, int] | None:
@@ -962,7 +996,8 @@ class Program:
 
     def program_text(self, files: list[str]) -> str:
         """Assembly root of the Amiga/host link: equates, runtime imports, the module
-        files and the dispatch table."""
+        files and the dispatch table. assembly_units: the program's own unit, without the
+        module files (gen.py unit_heads adds the imports of their labels)."""
         lines = ["\txref\t" + r for r in RUNTIME]
         if self.diagnostic_hooks:
             lines.append("\txref\trt_replay_point")
@@ -979,11 +1014,15 @@ class Program:
         if port.variant("smc_window"):
             lines += ["\txdef\tsmc_seg_lo"]
         if len(self.cells) == 1:
-            lines += ["\txdef\t" + a for a, _ in WALK_ALIASES]
+            lines += ["\txdef\t" + a for a, x in WALK_ALIASES if not (UNITS and x in WALK_CODE)]
         # One section per module: vasm sizes branches per section, and one
         # section holding every module does not converge (no cross-module
         # branches; calls between files are absolute and relocated).
-        if port.variant("module_sections"):
+        if UNITS:
+            # the module files are units of their own, linked before this one in
+            # `files` order (the port's assembly of build/gen)
+            lines += ["\tsection\t.text,code"]
+        elif port.variant("module_sections"):
             for f in files:
                 lines += [f"\tsection\t.text.{f.split('.')[0].lower()},code", f'\tinclude\t"{f}"']
             lines += ["\tsection\t.text,code"]
@@ -1339,7 +1378,9 @@ class Program:
         they now fall into the next run."""
         u = self.units[mod]
         pos = {o: k for k, o in enumerate(run)}
-        offs = self.offsets.setdefault(mod, sorted(u.insns))
+        if mod not in self.offsets:     # once per module (setdefault would sort each call)
+            self.offsets[mod] = sorted(u.insns)
+        offs = self.offsets[mod]
         nxt = bisect.bisect_right(offs, run[-1])
         place = {}
         if u.insns[run[-1]].op in TERMINAL and nxt < len(offs):
@@ -1504,3 +1545,11 @@ class Program:
         stats["guest instructions"] += len(u.insns)
         stats["68k lines"] += sum(1 for x in lines if x.startswith("\t"))
         return lines, stats
+
+    def unit_aliases(self, mod: str) -> list[str]:
+        """assembly_units: the cell cache's entry point aliases (WALK_ALIASES) if its
+        walk is this module's: they go to the module file's unit head (gen.py unit_heads)."""
+        if len(self.cells) != 1 or not any(walk_label(m, lo) == self.cells[0][0]
+                                           for m, lo, _ in self.smc_forms if m == mod):
+            return []
+        return [f"{a}\tequ\t{self.cells[0][0]}{x}" for a, x in WALK_ALIASES if x in WALK_CODE]

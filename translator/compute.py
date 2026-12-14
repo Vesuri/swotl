@@ -21,6 +21,15 @@ is no effect: the native reproduces the device model's state."""
             effect(p, n, device) and not (ports and port_write(p, n)))
 
 
+def admitted(p, row, n):
+    """hle.csv syncs: a sync access the owner admitted in this row, in its root flow only,
+and nothing else forbidden there (the reference takes no interrupt inside the row once
+re-recorded)."""
+    return (n in getattr(p, 'compute_syncs', {}).get(row, ()) and
+            getattr(p, 'sync', {}).get(n) == 'access' and not effect(p, n) and
+            n not in p.diagnostic_hooks and n not in getattr(p, 'diagnostic_reps', {}))
+
+
 def port_write(p, n):
     """OUT DX,AL, the one effect a row declaring `ports` (hle.csv) may hold
 in its root. The native declines unless DX is a declared port and makes the
@@ -61,6 +70,44 @@ RETURNS = {'ret', 'retf'}
 UNKNOWN, SMC = 'unknown', 'smc'     # emit's indirect and cell-walk successors
 
 
+def predecessors(p) -> dict:
+    """node -> the nodes that continue to it: p.succ's edges (a call's to its targets) and
+    each call's to its return site."""
+    preds: dict = {}
+    for m, ss in p.succ.items():
+        for x in ss:
+            if isinstance(x, tuple):
+                preds.setdefault(x, set()).add(m)
+    for m, site in p.call_site.items():
+        preds.setdefault(site, set()).add(m)
+    return preds
+
+
+def callee_shared(p, n, body, preds: dict) -> set:
+    """A compute row's callee nodes that code outside the row also runs: the flow within
+    the body from each callee node entered from outside it (a call, jump or return site
+    whose predecessor is not in the body). The root's own nodes (its flow from the hook
+    and its re-entries, calls continuing at their sites) are the native's and never
+    count. Their loop heads stay sync points (emit.Program)."""
+    def walk(starts, into_calls: bool) -> set:
+        seen, work = set(starts), list(starts)
+        while work:
+            m = work.pop()
+            nxt = list(p.succ.get(m, ())) if into_calls or m not in p.call_site else []
+            if m in p.call_site:
+                nxt.append(p.call_site[m])
+            for x in nxt:
+                if isinstance(x, tuple) and x in body and x not in seen:
+                    seen.add(x)
+                    work.append(x)
+        return seen
+    hooks = {n, *p.compute_entries.get(n, ())} & body
+    root = walk(hooks, False)
+    callee = body - root
+    entered = [e for e in callee if preds.get(e, set()) - body]
+    return walk(entered, True) & callee
+
+
 class Region(NamedTuple):
     body: frozenset     # nodes the callback covers, callees included
     returns: tuple      # root returns or continuation endpoints, ascending
@@ -70,7 +117,7 @@ class Region(NamedTuple):
 
 
 def validate(p, first, resume, end=None, endpoint=False, exits=(), entries=(), ports=False, start=None,
-             through=(), device=False):
+             through=(), device=False, stops=()):
     """Prove a compute region: resolved flow, no effects, transitively.
 
 Nothing observes a row's intermediate state, so loops are allowed; their heads
@@ -96,8 +143,11 @@ a callee, or any other effect, still rejects. `start` (hex, inclusive; default
 loop bodies lie before it (its RET and its span routines below the entry);
 `first` stays the one hook. An exit in `through` is one the native may also run
 past (it stops there only when it declines what follows): the walk goes on past it,
-so the body holds the code the native runs beyond it. `device` (a device row):
-OUT is admitted anywhere in the body (forbidden).
+so the body holds the code the native runs beyond it. A `stops` node (callees
+included) is one the native never runs: wherever the guest would reach it, the native
+has stopped at a run-through exit before (its oracle's check); the walk ends there, so
+its code stays generated and outside the body. `device` (a device row): OUT is
+admitted anywhere in the body (forbidden).
     """
     tail = p.node_insn(resume)
     if first == resume or tail is None or (not endpoint and tail.op not in RETURNS):
@@ -113,6 +163,12 @@ OUT is admitted anywhere in the body (forbidden).
     through = set(through)
     if through - set(exits):
         raise LowerError('compute: a run-through exit is no exit')
+    stops = set(stops)
+    if stops and not through:
+        raise LowerError('compute: stops need a run-through exit')
+    if stops & ({first, resume, *exits, *entries}):
+        raise LowerError('compute: a stop is the row\'s entry, endpoint or re-entry')
+    stopped = set()
     for target in exits:
         insn = p.node_insn(target)
         if target == first or target[0] != first[0] or insn is None or insn.op in RETURNS:
@@ -139,13 +195,17 @@ OUT is admitted anywhere in the body (forbidden).
                     continue
             if endpoint and not root and n in endpoints:
                 raise LowerError(f'compute: continuation endpoint in callee {n}')
+            if n in stops:
+                stopped.add(n)
+                continue
             if n in nodes:
                 continue
             if not isinstance(n, tuple) or n not in p.succ or p.node_insn(n) is None:
                 raise LowerError(f'compute: unresolved flow {n}')
             if root and (n[0] != first[0] or not low <= n[1] < limit):
                 raise LowerError(f'compute: flow outside the declared range at {n}')
-            if forbidden(p, n, root and ports, device) or n in p.hle and n != first or n in getattr(p, 'entry_of', {}) \
+            if forbidden(p, n, root and ports, device) and not (root and admitted(p, first, n)) \
+                    or n in p.hle and n != first or n in getattr(p, 'entry_of', {}) \
                     and p.entry_of[n][0] != first:
                 raise LowerError(f'compute: sync point, hook or external effect at {n}')
             nodes.add(n)
@@ -186,6 +246,8 @@ OUT is admitted anywhere in the body (forbidden).
         root |= function(entry, True, frozenset())
     if endpoint and reached != endpoints:
         raise LowerError('compute: continuation endpoint is unreachable')
+    if stopped != stops:
+        raise LowerError(f'compute: stop is unreachable: {sorted(stops - stopped)}')
     body = frozenset(root.union(*(c for c in callees.values() if c)))
     return Region(body, tuple(sorted(rets)), tuple(sorted(root & set(getattr(p, 'loops', ())))),
                   tuple(sorted(walks)), tuple(sorted(outs)))
@@ -205,8 +267,10 @@ def resume_dispatch(dispatch, resumes, ip):
     root loop heads); any other value stops loudly."""
     if len(resumes) >= 5:
         # PC-relative long offsets: constant time for any resume id.
+        # bhi.s reaches past the table while it is under 30 entries (4 bytes each)
+        bhi = 'bhi.s' if len(resumes) < 30 else 'bhi'
         out = [f'{dispatch}:', '\tsubq.l #1,d7', f'\tcmp.l #{len(resumes)-1},d7',
-               f'\tbhi.s {dispatch}u', f'\tmove.l ({dispatch}t,pc,d7.w*4),d7',
+               f'\t{bhi} {dispatch}u', f'\tmove.l ({dispatch}t,pc,d7.w*4),d7',
                f'\tjmp ({dispatch}t,pc,d7.l)',
                f'{dispatch}t:'] + [f'\tdc.l {t}-{dispatch}t' for t in resumes] + [f'{dispatch}u:']
         return out + [f'\tmove.l #{ip},d7', '\tjmp rt_stop_unknown']

@@ -41,6 +41,9 @@ HALF = {"al": ("ax", 0), "cl": ("cx", 0), "dl": ("dx", 0), "bl": ("bx", 0),
 MIRROR = frozenset({"sp", "bp"})   # held as offset ^ 7FFFh
 SEGBASE = {"es": "a1", "ss": "a2", "ds": "a3"}
 SEGSLOT = {"es": "G_ES", "ss": "G_SS", "ds": "G_DS"}
+# The EMS model's write bits (ems_write_bits): a segment register's bit, in state-block order
+SEGBIT = {"ds": 1, "ss": 2, "es": 4}
+EMS_WRITE_BITS = port.OPTIONS["ems"] == "loads" and port.variant("ems_write_bits")
 SZ = {8: "b", 16: "w"}
 # The EMS option's models (port.OPTIONS["ems"]): "loads", every segment load whose window
 # may meet the frame copies its pages in; "es-guard", each ES access guarded, DS and SS
@@ -128,6 +131,7 @@ class Ctx:
     x_in: bool = False                       # preceding instruction proved X = guest CF
     keep_x: bool = False                      # the next instruction takes CF from X (carry pair)
     dead_dx: bool = False                    # proved overwritten before read in this block
+    bp_const: int | None = None              # BP's value here, proved in this block (reglive.bp_consts)
     fuse: bool = False                        # try to leave `need`-free flags in the CCR
     reloc: frozenset = frozenset()            # byte positions of relocated segment words
     near: object = None                       # ip -> label | None (None: test exit)
@@ -151,6 +155,10 @@ class Ctx:
     ems: bool = False                         # EMS model (port.OPTIONS["ems"]): segment loads checked
     ems_ds: bool = False                      # es-guard, listed code (ems-ds.csv guard): DS accesses guarded too
     ems_restore: bool = False                 # es-guard, ems-ds.csv restore: a POP DS of the interrupted DS (rt_ems_restore)
+    ems_w: int = 7                            # ems_write_bits: SEGBIT of the registers a store may go
+                                              # through before their next load (emit.seg_liveness)
+    ems_recheck: int = 0                      # ems_write_bits: SEGBIT re-checked at this return site
+                                              # (a load whose bit left its routine's returns out)
     ems_far_inside: bool = False              # es-guard: listed code's far transfer into listed code
     ems_exit_after: bool = False              # es-guard: a listed range's last instruction: its fall-through leaves
     driver_call: bool = False                 # PLINK thunk jump or far call into the graphics driver
@@ -411,10 +419,16 @@ class Lowering:
             # window may meet the frame has its pages copied in (rt_ems_seg). es-guard:
             # a restore row's POP DS of the interrupted DS inside the timer handler
             # copies nothing (rt_ems_restore: the handler's return puts the
-            # interrupted code's pages back)
+            # interrupted code's pages back). ems_write_bits: the entry says whether a
+            # store may go through the register before its next load (rt_ems_ds_w) or
+            # none can (rt_ems_ds_r), so the frame pages it meets are written back at a
+            # map only when written
             k = sum(1 for x in self.cold if x.startswith(f"{self.c.label}_es"))
             cold, back = f"{self.c.label}_es{k}", f"{self.c.label}_et{k}"
-            entry = "rt_ems_restore" if s == "ds" and self.c.ems_restore else "rt_ems_seg"
+            if EMS_WRITE_BITS:
+                entry = f"rt_ems_{s}_{'w' if self.c.ems_w & SEGBIT[s] else 'r'}"
+            else:
+                entry = "rt_ems_restore" if s == "ds" and self.c.ems_restore else "rt_ems_seg"
             self.e(f"cmp.w #$d001,{src}")
             self.e(f"bcc {cold}")
             self.at(back)
@@ -423,6 +437,24 @@ class Lowering:
         self.e(f"lsl.l #4,{src}")
         self.e(f"lea -$7fff(a6),{SEGBASE[s]}")
         self.e(f"suba.l {src},{SEGBASE[s]}")
+
+    def ems_recheck(self) -> None:
+        """ems_write_bits (emit.seg_liveness): at a return site, each register in
+        ems_recheck that meets the frame (D001h or above) gets its write bit, as its
+        load's rt_ems_ds_w gives it (the load's own bit left its routine's returns out).
+        A return site is a leader: no flag in the CCR (else a loud error)."""
+        if self.c.ccr_in or self.c.x_in:
+            raise LowerError(f"{self.c.label}: EMS return-site re-check with flags in the CCR")
+        for s in ("ds", "ss", "es"):
+            if not self.c.ems_recheck & SEGBIT[s]:
+                continue
+            k = sum(1 for x in self.cold if x.startswith(f"{self.c.label}_ec"))
+            cold, back = f"{self.c.label}_ec{k}", f"{self.c.label}_ed{k}"
+            self.e(f"cmp.w #$d001,{SEGSLOT[s]}(a6)")
+            self.e(f"bcc {cold}")
+            self.at(back)
+            self.cold += [f"{cold}:", f"\tjsr rt_ems_{s}_w", f"\tbra {back}"]
+            self.stats["EMS return-site check"] += 1
 
     def ems_checked(self, s: str) -> bool:
         """The load of `s` copies frame pages in when its window meets the frame
@@ -438,7 +470,10 @@ class Lowering:
         line. `value`: a guest register holding the new value, copied into `src`
         there. es-guard: not where the load has the EMS check: a repeat there still
         brings pages in (DS back from listed code, ems-ds.csv, whose guarded accesses
-        leave them in the store), so the load stays whole."""
+        leave them in the store), so the load stays whole. Not with ems_write_bits: the
+        equal branch would skip the load, and a write bit would stay the last load's."""
+        if EMS_WRITE_BITS and self.c.ems:
+            raise LowerError(f"{self.c.label}: seg-repeat.csv with the EMS model's write bits")
         if EMS_GUARD and self.ems_checked(s):
             if value:
                 self.e(f"moveq #0,{src}")
@@ -602,6 +637,12 @@ class Lowering:
                 fn = self.bcd
             else:
                 raise LowerError(f"no lowering for {i}")
+        if self.c.bp_const is not None and (fn == self.alu or op == "mov") \
+                and len(i.operands) == 2 and isinstance(i.operands[1], Reg) \
+                and i.operands[1].name == "bp":
+            # BP holds a constant proved in this block: read it, not the mirror
+            self.i = i = dataclasses.replace(i, operands=(i.operands[0], Imm(self.c.bp_const, 16)))
+            self.stats["BP constant read"] += 1
         if op in ("add", "adc", "sub", "sbb", "cmp", "and", "or", "xor", "test") \
                 and isinstance(i.operands[-1], Imm) and i.width == 16 and i.size - 2 in self.c.reloc:
             # A segment constant compared or added (`cmp word [bp-0Ch],SEG`): the
@@ -612,6 +653,8 @@ class Lowering:
             self.check_reloc({i.size - 2})
         elif op not in ("mov", "push", "callf", "jmpf"):
             self.check_reloc(set())
+        if self.c.ems_recheck:
+            self.ems_recheck()
         if self.c.ems and EMS_GUARD:
             self.ems_guard("es")
             if self.c.ems_ds:
@@ -624,6 +667,11 @@ class Lowering:
         ega = self.ega_operand() if self.c.ega else None
         if ega is not None:
             self.ega_pre(ega)
+        if self.c.frame_pop and op == "add":
+            # add sp,imm discarding the innermost call's return IP (frame-pops.csv): its
+            # native frame goes with it, as op_pop's
+            self.e("addq.l #4,a7")
+            self.stats["frame pop"] += 1
         fn()
         if ega is not None:
             self.ega_post(ega)

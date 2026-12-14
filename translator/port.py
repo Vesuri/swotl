@@ -99,6 +99,11 @@ VARIANT_DEFAULTS: dict = {
     "outline_unfused": False,       # outline-sites.csv without the jcc fused over a jump
     # lower.py
     "lower_rep_short": False,       # REP MOVS/STOS up to REP_SHORT run the element body
+    "ems_write_bits": False,        # ems="loads": each segment load's entry says whether a store
+                                    # may go through the register before its next load
+                                    # (rt_ems_{ds,ss,es}_{w,r}, for write-backs of written pages
+                                    # only); the loads in ems-deferred.csv re-checked at their
+                                    # routines' return sites (emit.seg_liveness)
     # irq.py, the handler footprint proof
     "irq_ctx_limit": 16,            # exact input contexts per function before one joined one
     "irq_joined_consts": True,      # constant arguments split a joined context (CTX_LIMIT times)
@@ -115,6 +120,8 @@ VARIANT_DEFAULTS: dict = {
                                     # unrolled up to UNROLL counts
     "irq_narrow": True,             # a low byte's compare bounds its word; a fixed-class word
                                     # compared as a number
+    "irq_if_kept_pairs": False,     # a flags.csv pair's POPF that restores the IF it finds (no
+                                    # instruction between can change IF) is no sync point
     # sem.py (and lineage_b lower.py)
     "far_pointer_unwrapped": False, # far CALL/JMP [m]: the segment word at linear offset+2
     # lineage_b only: the default is the lineage's own (its later) behaviour
@@ -127,6 +134,9 @@ VARIANT_DEFAULTS: dict = {
     "smc_window": True,             # the cell cache: a segment window (low and limit), the
                                     # clear over the decoded extent, hooks skip a dropped cache
     "module_sections": True,        # one code section per module in program.s
+    "assembly_units": False,        # every generated .s file an assembly unit of its own (equates,
+                                    # section, imports and exports in its head), program.s without
+                                    # the module includes: the port assembles and links them apart
     "async_handler_table": True,    # program.s irq0_async_handler (the proved INT 08h handler)
     "compute_resume_reach": False,  # only a compute row's resumes its body does not reach
                                     # join the hook's flag liveness
@@ -203,6 +213,10 @@ def check(p) -> list[str]:
     lineage = lineage if isinstance(lineage, tuple) else ()
     only = {n for m, names in CANONICAL_MODEL_NAMES.items() if m in lineage for n in names}
     bad += [f"port.MODEL.{n}" for n in MODEL_NAMES if n not in only and not hasattr(model, n)]
+    for n in ("SCOPE", "X86_SCOPE", "OUT_OF_SCOPE"):      # module names, a list or a tuple
+        v = getattr(model, n, [])
+        if not isinstance(v, (list, tuple)) or not all(isinstance(m, str) for m in v):
+            bad.append(f"port.MODEL.{n} = {v!r} (a list or tuple of module names)")
     for m in lineage:
         names = LINEAGE_B_NAMES.get(m, ()) + (LINEAGE_B_DRIVER_NAMES.get(m, ()) if opts.get("drivers") else ())
         bad += [f"port.{n} (lineage_b {m})" for n in names if not hasattr(p, n)]

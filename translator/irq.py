@@ -2698,6 +2698,7 @@ def exact(op, w, xs, widths):
 GPR = ("ax", "bx", "cx", "dx", "si", "di", "bp")
 SEGS = ("es", "ds", "ss")
 STACK_CAP = 48
+IF_CHANGES = {"cli", "sti", "popf", "iret", "int", "into", "call", "callf", "jmpf", "retf", "ret", "hlt"}
 READS_DST = {"cmp", "test", "push", "call", "callf", "jmp", "jmpf"}
 WRITES_AX = {"mul", "imul", "div", "idiv", "cbw", "lahf", "xlat", "in", "lods", "aaa", "aas",
              "daa", "das", "aam", "aad"}
@@ -3149,13 +3150,19 @@ def proof_program():
 
 
 _PROGRAM = None
-CACHE_EXTRA = (CC_READS, LOADSEG)    # the values the proof takes from lower
+def cache_extra() -> tuple:
+    """The values the proof takes from other modules than irqcache.code_digest covers:
+    lower's, and emit.DRIVER_SEG (modules.csv's driver segments, which name a driver's
+    classes: seg_name)."""
+    from .emit import DRIVER_SEG
+    return (CC_READS, LOADSEG, tuple(sorted(DRIVER_SEG.items())))
 
 
-def _handler_job(entry) -> dict:
-    """A handler's footprint as plain data (jobs.run): through irqcache.View, the
-    program's parts the cache key covers."""
-    return jobs.plain(Handler(irqcache.View(proof_program()), entry).run())
+def _handler_job(entry):
+    """A handler's footprint as plain data (jobs.run), with the tables the run read
+    (irqcache.run): through irqcache.View, the program's parts the cache key covers."""
+    view = irqcache.View(proof_program())      # built outside the recording: the key's
+    return irqcache.run(lambda: jobs.plain(Handler(view, entry).run()))   # program part
 
 
 def footprints(prog, entries, gen):
@@ -3171,19 +3178,19 @@ def footprints(prog, entries, gen):
         return fps, main(), ""
     global _PROGRAM
     _PROGRAM = prog
-    got, keys = {}, {}
+    got = {}
     code = irqcache.code_digest(sys.modules[__name__]) if irqcache.enabled() else None
     if code is not None:
         digest = irqcache.program_digest(irqcache.View(prog))
+        extra = cache_extra()
         for e in entries:
-            keys[e] = irqcache.key(code, digest, e, CACHE_EXTRA)
-            got[e] = irqcache.load(e, keys[e])
+            got[e] = irqcache.load(e, code, digest, extra)
     todo = [e for e in entries if got.get(e) is None]
     m, results = jobs.run(main, [(_handler_job, e) for e in todo])
-    for e, data in zip(todo, results):
+    for e, (data, reads) in zip(todo, results):
         got[e] = data
-        if e in keys:
-            irqcache.store(e, keys[e], data)
+        if code is not None:
+            irqcache.store(e, code, digest, extra, reads, data)
     note = (f"irq cache: {len(entries) - len(todo)} of {len(entries)} handler runs reused"
             if code is not None else "irq cache: off")
     return {e: jobs.restore(Footprint, got[e]) for e in entries}, m, note
@@ -3488,8 +3495,20 @@ class Proof:
                 nodes = set(bodies[row].body)
             elif row in bodies:
                 nodes |= bodies[row].body
-            for n in sorted(nodes & syncs):
+            # hle.csv syncs: the sync accesses the owner admitted in this row
+            admitted = getattr(self.prog, "compute_syncs", {}).get(row, set())
+            for n in sorted(admitted - (nodes & syncs)):
+                self.errors.append(f"compute row {site(row)} admits {site(n)}, no sync access in its body")
+            for n in sorted((nodes & syncs) - admitted):
                 self.errors.append(f"compute row {site(row)} contains sync access {site(n)}")
+        # hle.csv computes: a callee computed in place holds no sync point at all
+        callees = getattr(self.prog, "compute_callee_nodes", {})
+        points = self.sync_points() if callees else {}
+        for row, nodes in sorted(callees.items()):
+            for n in sorted(nodes):
+                if n in points:
+                    self.errors.append(f"compute row {site(row)} computes callee code at "
+                                       f"{site(n)}, a sync point ({points[n]})")
 
     def sync_points(self) -> dict:
         """Sync points, (module, offset) -> kind: where tests and the reference
@@ -3513,11 +3532,15 @@ class Proof:
                 ss += sorted(prog.ret_of.get(n, ()))
             return ss
 
+        restores = {r: s for s, r in getattr(prog, "saves", {}).items()} \
+            if port.variant("irq_if_kept_pairs") else {}
         for mod, u in prog.units.items():
             for off, i in u.insns.items():
                 n = (mod, off)
                 if (n in self.fp.nodes and not self.main.states(n)) or n not in prog.succ:
                     continue
+                if i.op == "popf" and n in restores and self.if_kept(restores[n], n):
+                    continue    # IF neither 1→0 nor 0→1: no sync point
                 if i.op == "int" and live(n):
                     out.setdefault(n, "int")
                 if i.op in ("cli", "popf", "iret") and live(n):
@@ -3529,6 +3552,27 @@ class Proof:
                     for m in after(n) if i.op == "popf" else [x for s in after(n) for x in after(s)]:
                         out[m] = "if"   # checked in every build: wins over the other kinds
         return out
+
+    def if_kept(self, save, restore) -> bool:
+        """irq_if_kept_pairs: a flags.csv pair whose POPF restores the IF it finds: on
+        every path from its PUSHF to its POPF no instruction can change IF (no CLI, STI,
+        POPF, IRET, interrupt, call or far transfer) and none leaves the pair."""
+        prog = self.prog
+        seen, stack = {save}, [save]
+        while stack:
+            n = stack.pop()
+            if n == restore:
+                continue
+            i = prog.node_insn(n)
+            if n != save and (i.op in IF_CHANGES or prog.is_ret(n)):
+                return False
+            for x in prog.succ.get(n, ()):
+                if not isinstance(x, tuple) or x not in prog.succ:
+                    return False
+                if x not in seen:
+                    seen.add(x)
+                    stack.append(x)
+        return restore in seen
 
     def raise_errors(self):
         if self.errors:

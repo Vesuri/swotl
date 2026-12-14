@@ -123,6 +123,7 @@ def plan(insns, lives, leaders, ctx_for, program: bool = False, fences=(),
     taken = taken or [None] * len(insns)
     contexts = [ctx_for(k) for k in range(len(insns))]
     dead_dx = reglive.dead_dx(insns, leaders, contexts)
+    bp_const = reglive.bp_consts(insns, set(leaders) | set(fences) | set(hooks), contexts)
     held = lower_mod.ems_held(insns, set(leaders) | set(fences) | set(hooks), contexts) \
         if hasattr(lower_mod, "ems_held") else None
     original_ctx_for = ctx_for
@@ -130,6 +131,7 @@ def plan(insns, lives, leaders, ctx_for, program: bool = False, fences=(),
     def ctx_for(k):
         c = original_ctx_for(k)
         c.dead_dx = dead_dx[k]
+        c.bp_const = bp_const[k]
         if held is not None:
             c.ems_held = held[k]
         return c
