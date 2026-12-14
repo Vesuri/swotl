@@ -114,7 +114,9 @@ provenance is in brackets.
   default all cores; the differentials in `--shard K/N` pieces), each logging to
   `tmp/test/<name>.log`.
   - `make gen` (build/gen: `.ir`, `.s`, audit; runs vasm to size the alignment pads),
-    `make gen-check` (G1), `make lint` (G2).
+    `make gen-check` (G1: byte-identical regeneration, run once by `make test`), `make lint`
+    (G2). `make host`, `amiga` and `amiga-sync` need only `make gen-fresh` (headers, digests,
+    unedited shared trees; about 1 s, no regeneration).
   - `make test`: lint, decoder vs Capstone, x86 differential vs Unicorn, 68020 instruction
     differential, generated-program block differential, guard plants, gen-check, host run
     m1–m3; ~9 min.

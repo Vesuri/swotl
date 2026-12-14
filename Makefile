@@ -1,7 +1,7 @@
 ## SWOTL — repository-level targets.
 ## The Amiga executable is the product; the build lives in amiga/.
 
-.PHONY: all help inspect hash check-ref prepare-reference reference-staging reference-emulator reference-run reference coverage reference-ega-explore sound-reference sound-fm sound-tfh map trace-summary ghidra gen gen-check lint test test-decode test-x86 test-m68k test-blocks test-sabotage test-guards gates g-sabotage g-host-all g-fsuae g-amiga g-smoke g-restore host test-host test-host-ega test-host-all test-amiga test-amiga-replay test-amiga-replay-ega test-amiga-replay-plant test-amiga-replay-ega-plant test-amiga-restore test-amiga-keyboard test-amiga-workbench amiga amiga-sync amiga-release smoke smoke-release whdload test-whdload run-whdload install-data test-install-data release release-check github-release test-release-installer test-release-workbench size clean
+.PHONY: all help inspect hash check-ref prepare-reference reference-staging reference-emulator reference-run reference coverage reference-ega-explore sound-reference sound-fm sound-tfh map trace-summary ghidra gen gen-check gen-fresh lint test test-decode test-x86 test-m68k test-blocks test-sabotage test-guards gates g-sabotage g-host-all g-fsuae g-amiga g-smoke g-restore host test-host test-host-ega test-host-all test-amiga test-amiga-replay test-amiga-replay-ega test-amiga-replay-plant test-amiga-replay-ega-plant test-amiga-restore test-amiga-keyboard test-amiga-workbench amiga amiga-sync amiga-release smoke smoke-release whdload test-whdload run-whdload install-data test-install-data release release-check github-release test-release-installer test-release-workbench size clean
 
 PYTHON ?= python3
 # AmigaXDev's shared Python package (amigaxdev.dos.mz_info).
@@ -195,6 +195,12 @@ gen-check:
 	PYTHONPATH='$(AMIGA_PYLIB)' $(PYTHON) -m amigaxdev.x86tr verify .
 	PYTHONPATH='$(AMIGA_PYLIB)' $(PYTHON) -m amigaxdev.dosaudio verify .
 	$(PYTHON) -m translator.check gen --regen
+# The image builds need only fresh, unedited build/gen (G1 headers and digests) and unedited
+# shared trees; the byte-identical regeneration is gen-check's, run once by make test.
+gen-fresh:
+	@PYTHONPATH='$(AMIGA_PYLIB)' $(PYTHON) -m amigaxdev.x86tr verify . >/dev/null
+	@PYTHONPATH='$(AMIGA_PYLIB)' $(PYTHON) -m amigaxdev.dosaudio verify . >/dev/null
+	@$(PYTHON) -m translator.check gen
 
 lint:
 	$(PYTHON) -m translator.check lint
@@ -229,7 +235,8 @@ SHARDS = forms.0/4 forms.1/4 forms.2/4 forms.3/4 space.0/1 boundary.0/1 blocks.0
 TESTS = t-ems t-rasterize t-edge-submit t-terrain-select t-terrain-polygons t-ground-vertices t-opl-delay t-ega-convert t-ega-model t-irq-footprint t-priority-search t-line-pixels t-sprite-packet t-replay-run-isolation t-amiga-file-sharing t-compute-reentry t-scenery t-compute-multi-endpoint t-polygon-classify t-compute-endpoint t-point-normalise t-compute-code-writes t-point-projection t-point-transform t-compute-contract t-compute-loops t-compute-u8 t-far-return-protocol t-jump-fusion t-gate-runner t-block-boundary t-joystick t-rep-replay t-rep-lowering t-host-replay-visits t-fixture-inputs t-key-chords t-replay-chords t-key-release t-oracle-boundary t-oracle-exception-writes t-helper-branches t-block-assembly t-dos-sda t-dos-search t-machine-vectors t-interrupt-frame-mask t-keyboard-prefix t-host-launch t-load-image t-align-convergence t-replay-hooks t-replay-events t-file-dates t-mouse-irq t-mouse-scale t-irq-in-service t-display-queue t-display-palette t-amiga-input t-smc-flow t-cell-cache t-align t-next-branch t-dosbox-retf t-reglive t-compact t-byteorder-entries t-carry-entries t-hunk-size t-profile-tools t-cost-tools t-lint t-decode $(subst /,-of-,$(SHARDS:%=t-x86-%)) $(subst /,-of-,$(SHARDS:%=t-m68k-%)) \
 	t-blocks t-guards t-fm t-tfh t-sound-hooks t-pointer-static t-pointer-model t-file-buffer t-audio $(HOST_MILESTONES:%=t-host-%)
 
-test: host
+test: gen-check
+	@$(MAKE) -s host
 	@$(MAKE) -s -k -j$(JOBS) $(TESTS)
 
 t-compute-code-writes:
@@ -533,7 +540,7 @@ build/host/%.o: src/runtime/%.c src/runtime/runtime.h src/runtime/platform.h
 build/host/swotl.elf: $(HOST_OBJ)
 	$(CROSS)ld -Ttext=0x10000 -e _start -o $@ $(HOST_OBJ)
 
-host: gen-check build/host/swotl.elf
+host: gen-fresh build/host/swotl.elf
 
 HOST_MILESTONES = m1-mode13h m1b-logo m2-choose-side m3-demo-flight
 HOST_MILESTONES_ALL = $(HOST_MILESTONES) m4-demo-frames m5-player-flight m6-film-room m7-campaign
@@ -614,12 +621,12 @@ test-amiga-keyboard: amiga
 test-amiga-workbench: amiga amiga-release
 	$(GATE_LAUNCH) bash amiga/workbench_check.sh
 
-amiga: gen-check
+amiga: gen-fresh
 	. amiga/env.sh && $(MAKE) -C amiga
 
 # The bench's sync image (docs/irq-plan.md I8), in its own build directory:
 # build/amiga-sync/out/SWotL.{elf,exe}.
-amiga-sync: gen-check
+amiga-sync: gen-fresh
 	mkdir -p build/amiga-sync && ln -sf ../../amiga/Makefile build/amiga-sync/Makefile
 	. amiga/env.sh && $(MAKE) -C build/amiga-sync REPO=../.. SYNC=1
 
