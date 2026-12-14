@@ -1,7 +1,7 @@
 ## SWOTL — repository-level targets.
 ## The Amiga executable is the product; the build lives in amiga/.
 
-.PHONY: all help inspect hash check-ref prepare-reference reference-staging reference-emulator reference-run reference coverage reference-ega-explore sound-reference sound-fm sound-tfh map trace-summary ghidra gen gen-check gen-fresh lint test test-decode test-x86 test-m68k test-blocks test-sabotage test-guards gates g-sabotage g-host-all g-fsuae g-amiga g-smoke g-restore host test-host test-host-ega test-host-all test-amiga test-amiga-replay test-amiga-replay-ega test-amiga-replay-plant test-amiga-replay-ega-plant test-amiga-restore test-amiga-keyboard test-amiga-workbench amiga amiga-sync amiga-release smoke smoke-release whdload test-whdload run-whdload install-data test-install-data release release-check github-release test-release-installer test-release-workbench size clean
+.PHONY: all help inspect hash check-ref prepare-reference reference-staging reference-emulator reference-run reference coverage reference-ega-explore sound-reference sound-fm sound-tfh map trace-summary ghidra gen gen-check gen-fresh affected forget lint test test-decode test-x86 test-m68k test-blocks test-sabotage test-guards gates g-sabotage g-host-all g-fsuae g-amiga g-smoke g-restore host test-host test-host-ega test-host-all test-amiga test-amiga-replay test-amiga-replay-ega test-amiga-replay-plant test-amiga-replay-ega-plant test-amiga-restore test-amiga-keyboard test-amiga-workbench amiga amiga-sync amiga-release smoke smoke-release whdload test-whdload run-whdload install-data test-install-data release release-check github-release test-release-installer test-release-workbench size clean
 
 PYTHON ?= python3
 # AmigaXDev's shared Python package (amigaxdev.dos.mz_info).
@@ -229,11 +229,46 @@ test-guards: gen
 # host image; each logs to tmp/test/<name>.log and prints one status line.
 # At most half the cores: other projects share the machine (AGENTS.md).
 JOBS ?= $(shell n=$$(sysctl -n hw.ncpu 2>/dev/null || nproc); echo $$(( n > 1 ? n / 2 : 1 )))
-RUN = @mkdir -p tmp/test; if $(2) > tmp/test/$(1).log 2>&1; then echo "ok    $(1)"; \
-	else echo "FAIL  $(1) (tmp/test/$(1).log)"; tail -n 15 tmp/test/$(1).log; exit 1; fi
+# Every check runs through AmigaXDev's result ledger and bounded runner (amigaxdev.ledger;
+# AGENTS.md "Validation scope"): a check whose declared inputs are unchanged since its last
+# pass prints that pass instead of running; a run is stopped at twice its last pass's CPU time.
+# Results: tmp/results/NAME.ok; logs: tmp/test/NAME.log. `make affected` lists the checks whose
+# inputs changed; `make forget NAME=x` drops one record.
+LEDGER = PYTHONPATH='$(AMIGA_PYLIB)' nice -n 10 $(PYTHON) -m amigaxdev.ledger
+AFFECTED = PYTHONPATH='$(AMIGA_PYLIB)' $(PYTHON) -m amigaxdev.x86tr affected
+# Side tables in build/gen that no generated code or SWOTL check reads (AmigaXDev 221bb5d):
+# compute-dropped.csv is for a lockstep that holds interrupts at dropped loop heads; SWOTL's
+# tracer reads poll-points.csv only.
+AFFECTED_IGNORE = --ignore compute-dropped.csv
+UNICORN_LIB ?= $(or $(AMIGA_UNICORN),$(HOME)/.local/share/amiga/unicorn)/lib/libunicorn.2.dylib
+LEDGER_TOOLS = --tool '$(PYTHON) -c "import sys, capstone; print(sys.version, capstone.__version__)"' \
+	--tool 'shasum -a 256 "$(UNICORN_LIB)" "$${VASM:-$$HOME/.local/vasmm68k_mot}"' \
+	--tool 'cc --version' --tool '$(HOME)/.local/opt/bin/m68k-amiga-elf-gcc --version'
+# What every check may read besides the generator's output: the port's facts, the runtime and
+# platform, the harness, the reference tables, the original files and the reference traces.
+# (amiga/: its tracked files; tmp/pc-runs: the reference traces, not the runs' drawer copies.)
+LEDGER_BASE = --input annotations --input port --input src --input tests --input tools \
+	$(addprefix --input ,$(shell git ls-files amiga) $(wildcard tmp/pc-runs/ref-*/trace)) \
+	--input reference --input ref --input tmp/pc-root --input tmp/sfx-capture.csv $(LEDGER_TOOLS)
+# RUN name, command[, extra ledger arguments]: a check of the translator or of the generated
+# program as a whole (the translator, build/gen and the host image are its inputs).
+RUN = @mkdir -p tmp/test; $(LEDGER) run $(1) $(LEDGER_BASE) --input translator --input build/gen \
+	--input build/host $(3) -- sh -c '$(2)'
+# RUN_TRACE name, command, trace: a whole-game run against one DOSBox reference trace. It reads
+# the translator's generated code only through build/gen: amigaxdev.x86tr affected reruns it
+# only when its trace executed a changed instruction (or the generated program's contract
+# changed), and records the code it passed on. Its other inputs are the ledger's.
+RUN_TRACE = @mkdir -p tmp/test; if $(AFFECTED) plan $(1)=$(3) $(AFFECTED_IGNORE) | grep -q '^run '; then \
+	$(LEDGER) forget $(1) >/dev/null 2>&1; fi; \
+	$(LEDGER) run $(1) $(LEDGER_BASE) -- sh -c '$(2)' && $(AFFECTED) record $(1) >/dev/null
 SHARDS = forms.0/4 forms.1/4 forms.2/4 forms.3/4 space.0/1 boundary.0/1 blocks.0/1
 TESTS = t-ems t-rasterize t-edge-submit t-terrain-select t-terrain-polygons t-ground-vertices t-opl-delay t-ega-convert t-ega-model t-irq-footprint t-priority-search t-line-pixels t-sprite-packet t-replay-run-isolation t-amiga-file-sharing t-compute-reentry t-scenery t-compute-multi-endpoint t-polygon-classify t-compute-endpoint t-point-normalise t-compute-code-writes t-point-projection t-point-transform t-compute-contract t-compute-loops t-compute-u8 t-far-return-protocol t-jump-fusion t-gate-runner t-block-boundary t-joystick t-rep-replay t-rep-lowering t-host-replay-visits t-fixture-inputs t-key-chords t-replay-chords t-key-release t-oracle-boundary t-oracle-exception-writes t-helper-branches t-block-assembly t-dos-sda t-dos-search t-machine-vectors t-interrupt-frame-mask t-keyboard-prefix t-host-launch t-load-image t-align-convergence t-replay-hooks t-replay-events t-file-dates t-mouse-irq t-mouse-scale t-irq-in-service t-display-queue t-display-palette t-amiga-input t-smc-flow t-cell-cache t-align t-next-branch t-dosbox-retf t-reglive t-compact t-byteorder-entries t-carry-entries t-hunk-size t-profile-tools t-cost-tools t-lint t-decode $(subst /,-of-,$(SHARDS:%=t-x86-%)) $(subst /,-of-,$(SHARDS:%=t-m68k-%)) \
 	t-blocks t-guards t-fm t-tfh t-sound-hooks t-pointer-static t-pointer-model t-file-buffer t-audio $(HOST_MILESTONES:%=t-host-%)
+
+affected:
+	@$(LEDGER) affected
+forget:
+	@$(LEDGER) forget $(NAME)
 
 test: gen-check
 	@$(MAKE) -s host
@@ -473,11 +508,11 @@ t-blocks:
 t-guards:
 	$(call RUN,guards,$(PYTHON) tests/test_guards.py)
 t-host-%:
-	$(call RUN,host-$*,$(PYTHON) tests/host_run.py --milestone $*)
+	$(call RUN_TRACE,host-$*,$(PYTHON) tests/host_run.py --milestone $*,tmp/pc-runs/ref-$*/trace)
 t-hle-music-skip:
-	$(call RUN,hle-music-skip,$(PYTHON) tests/host_run.py --milestone m2-choose-side --music-skip --timeout 2400)
+	$(call RUN_TRACE,hle-music-skip,$(PYTHON) tests/host_run.py --milestone m2-choose-side --music-skip --timeout 2400,tmp/pc-runs/ref-m2-choose-side/trace)
 t-cov-%:
-	$(call RUN,host-$*,$(PYTHON) tests/host_run.py --table reference/coverage.csv --milestone $* --timeout $(if $(filter $*,$(HOST_LONG)),4800,2400))
+	$(call RUN_TRACE,host-$*,$(PYTHON) tests/host_run.py --table reference/coverage.csv --milestone $* --timeout $(if $(filter $*,$(HOST_LONG)),4800,2400),tmp/pc-runs/ref-$*/trace)
 t-sab-x86:
 	$(call RUN,sabotage-x86,$(PYTHON) tests/x86_sabotage.py)
 t-sab-m68k:
@@ -578,7 +613,7 @@ HOST_EGA = ega-m1-mode0eh ega-m1b-logo ega-m2-choose-side ega-m4-demo-frames ega
 t-ega-cover:
 	$(call RUN,ega-cover,$(PYTHON) tools/ega_cover.py --check "$(HOST_EGA)" --exclude "$(HOST_EGA_EXCLUDED)")
 t-ega-%:
-	$(call RUN,host-ega-$*,$(PYTHON) tests/host_run.py --table reference/$(if $(filter m%,$*),milestones,coverage)-ega.csv --milestone ega-$* --timeout $(if $(filter m%,$*),2400,4800))
+	$(call RUN_TRACE,host-ega-$*,$(PYTHON) tests/host_run.py --table reference/$(if $(filter m%,$*),milestones,coverage)-ega.csv --milestone ega-$* --timeout $(if $(filter m%,$*),2400,4800),tmp/pc-runs/ref-ega-$*/trace)
 test-host-ega: host
 	@$(MAKE) -s -k -j$(JOBS) t-ega-cover $(HOST_EGA:ega-%=t-ega-%)
 

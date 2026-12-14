@@ -73,6 +73,12 @@ AdLib FM (SPAZ), the only non-speaker audio the game has; RTSTANDY and SFXA
   never by whether a test passes. Existing reference/test-change approval rules
   remain. Use `make gates` only when the impact spans its suites or the user asks;
   it is not a per-commit requirement. Retain green results for unchanged inputs.
+- Results stand mechanically (user 2026-12-14): every check runs through AmigaXDev's
+  `amigaxdev.ledger` (Makefile `RUN`): it prints its last pass while its declared inputs are
+  unchanged and is stopped at twice its last pass's CPU time. Whole-game runs (`RUN_TRACE`) also
+  go through `amigaxdev.x86tr affected`: they rerun only if their reference trace executed a
+  changed generated instruction or the generated contract changed. A check reading a new file
+  declares it (`LEDGER_BASE` or the RUN's third argument). `make affected`, `make forget NAME=x`.
 
 ## Shared environment and knowledge
 

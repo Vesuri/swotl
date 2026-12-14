@@ -117,6 +117,13 @@ provenance is in brackets.
     `make gen-check` (G1: byte-identical regeneration, run once by `make test`), `make lint`
     (G2). `make host`, `amiga` and `amiga-sync` need only `make gen-fresh` (headers, digests,
     unedited shared trees; about 1 s, no regeneration).
+  - Every check runs through the result ledger (`amigaxdev.ledger`, Makefile `RUN`; records in
+    `tmp/results/`): unchanged declared inputs (`LEDGER_BASE`: annotations, port, src, tests,
+    tools, tracked amiga/ files, reference tables, ref, the reference traces, the tool versions;
+    plus translator, build/gen and build/host for `RUN`) print the last pass (about 1.5 s a
+    check). Whole-game runs (`RUN_TRACE`: host milestones, coverage, EGA) rerun on a generated
+    change only if their trace executed it (`amigaxdev.x86tr affected plan/record`, records in
+    `tmp/results/affected/`). 14 audio checks: 6 min, then 4 s unchanged (2026-12-14).
   - `make test`: lint, decoder vs Capstone, x86 differential vs Unicorn, 68020 instruction
     differential, generated-program block differential, guard plants, gen-check, host run
     m1–m3; ~9 min.
