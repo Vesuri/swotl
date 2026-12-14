@@ -228,6 +228,7 @@ test-guards: gen
 # Checks run in parallel after the one writer of build/gen (gen-check) and the
 # host image; each logs to tmp/test/<name>.log and prints one status line.
 # At most half the cores: other projects share the machine (AGENTS.md).
+include amiga/elf2hunk.mk
 JOBS ?= $(shell n=$$(sysctl -n hw.ncpu 2>/dev/null || nproc); echo $$(( n > 1 ? n / 2 : 1 )))
 # Every check runs through AmigaXDev's result ledger and bounded runner (amigaxdev.ledger;
 # AGENTS.md "Validation scope"): a check whose declared inputs are unchanged since its last
@@ -680,9 +681,10 @@ amiga-sync: gen-fresh
 amiga-release: amiga
 	mkdir -p build/amiga-release && ln -sf ../../amiga/Makefile build/amiga-release/Makefile
 	. amiga/env.sh && $(MAKE) -C build/amiga-release REPO=../.. RELEASE=1
-	. amiga/env.sh && elf2hunk build/amiga-release/out/SWotL.elf amiga/out/SWotL-release.exe -s
+	@$(ELF2HUNK_PIN)
+	$(ELF2HUNK) build/amiga-release/out/SWotL.elf amiga/out/SWotL-release.exe -s
 	$(PYTHON) tools/hunk_size.py --release-of build/amiga-release/out/SWotL.exe amiga/out/SWotL-release.exe
-	. amiga/env.sh && elf2hunk amiga/out/SWotL.elf amiga/out/SWotL-diag.exe -s
+	$(ELF2HUNK) amiga/out/SWotL.elf amiga/out/SWotL-diag.exe -s
 	$(PYTHON) tools/hunk_size.py --release-of amiga/out/SWotL.exe amiga/out/SWotL-diag.exe >/dev/null
 
 smoke-release: amiga-release
@@ -699,8 +701,8 @@ run-whdload:
 	@$(PYTHON) -m translator.check gen
 	@. amiga/env.sh && $(MAKE) -s -C amiga && mkdir -p build/amiga-release \
 		&& ln -sf ../../amiga/Makefile build/amiga-release/Makefile && $(MAKE) -s -C build/amiga-release REPO=../.. RELEASE=1
-	@if [ ! amiga/out/SWotL-release.exe -nt build/amiga-release/out/SWotL.elf ]; then . amiga/env.sh \
-		&& elf2hunk build/amiga-release/out/SWotL.elf amiga/out/SWotL-release.exe -s \
+	@if [ ! amiga/out/SWotL-release.exe -nt build/amiga-release/out/SWotL.elf ]; then $(ELF2HUNK_PIN); \
+		$(ELF2HUNK) build/amiga-release/out/SWotL.elf amiga/out/SWotL-release.exe -s \
 		&& $(PYTHON) tools/hunk_size.py --release-of build/amiga-release/out/SWotL.exe amiga/out/SWotL-release.exe; fi
 	@if [ ! build/whdload/SWotL.slave -nt whdload/SWotLSlave.s ] || [ ! build/whdload/SWotL.slave -nt whdload/Makefile ]; then \
 		$(MAKE) -C whdload all; fi

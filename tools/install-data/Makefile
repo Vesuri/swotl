@@ -4,6 +4,7 @@
 # Both are vendored unchanged and pinned in vendored.sha256.
 ROOT := ../..
 BUILD ?= $(ROOT)/build/install-data
+include $(ROOT)/amiga/elf2hunk.mk
 CC ?= cc
 CFLAGS ?= -O2 -g
 WARN = -std=c99 -Wall -Wextra -Werror
@@ -39,6 +40,7 @@ $(BUILD)/SWotLInstallData.elf: $(BUILD)/start.o $(BUILD)/install.o $(BUILD)/blas
 	$(AMIGA_NM) -u $@ > $(BUILD)/undefined.txt
 	@test ! -s $(BUILD)/undefined.txt
 $(BUILD)/SWotLInstallData.exe: $(BUILD)/SWotLInstallData.elf
-	elf2hunk $< $@ -s
+	@$(ELF2HUNK_PIN)
+	$(ELF2HUNK) $< $@ -s
 test: all
 	python3 test_install.py $(BUILD)/SWotLInstallData

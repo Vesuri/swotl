@@ -41,6 +41,7 @@ VASMGEN  = -m68020 -Felf -quiet -x -nowarn=62
 # The source-annotated listing out/SWotL.s only on request (LISTING=1), as X-Wing's: nothing
 # reads it, and objdump -S took 101 of 103 s of a relink (MEASURED 2026-12-14).
 LISTING ?=
+include $(REPO)/amiga/elf2hunk.mk
 LDFLAGS  = -Wl,--emit-relocs,--gc-sections,-Ttext=0,-Map=$(OUT).map
 
 # start.o first: DOS enters the first hunk at offset 0, and the link check below
@@ -215,7 +216,8 @@ $(OUT).elf: $(OBJECTS) | out verify-runtime
 	$(if $(LISTING),$(OBJDUMP) --disassemble --no-show-raw-ins -S $@ > $(OUT).s 2>/dev/null || true)
 
 $(OUT).exe: $(OUT).elf
-	elf2hunk $< $@
+	@$(ELF2HUNK_PIN)
+	$(ELF2HUNK) $< $@
 
 clean:
 	$(RM) -r obj out
