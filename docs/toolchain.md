@@ -124,6 +124,12 @@ provenance is in brackets.
     check). Whole-game runs (`RUN_TRACE`: host milestones, coverage, EGA) rerun on a generated
     change only if their trace executed it (`amigaxdev.x86tr affected plan/record`, records in
     `tmp/results/affected/`). 14 audio checks: 6 min, then 4 s unchanged (2026-12-14).
+  - The block differential runs as `t-blocks.K-of-8` (`tests/m68k_blocks.py --shard K/N`, as
+    WC2's): each part takes every N-th block of each per-block family, and the fixed families
+    (walk cell cache, predecessor sets) one part each. 8 parts: 7 min wall, 425 s the longest
+    (sprite packets), against 55 min in one process; 141,287 cases, 0 mismatches (2026-12-14).
+    A check whose work changed needs `make forget NAME=...` (the ledger's bound is twice its last
+    pass).
   - `make test`: lint, decoder vs Capstone, x86 differential vs Unicorn, 68020 instruction
     differential, generated-program block differential, guard plants, gen-check, host run
     m1–m3; ~9 min.

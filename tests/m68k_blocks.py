@@ -314,7 +314,10 @@ def cells(data: bytes, start: int, forms: list[str]) -> list[str]:
 
 
 def walks(p: emit.Program, h, m, addr, stop_names, cases: int,
-          edges: int = 8, steps: int = 24, on_batch=None) -> tuple[int, list[str]]:
+          edges: int = 8, steps: int = 24, on_batch=None, part=list,
+          cache: bool = True) -> tuple[int, list[str]]:
+    """`part`: the share of each region's images this shard walks (main --shard);
+    `cache`: also the cell cache cases."""
     count, bad = 0, []
     cached = {lab for lab, *_ in p.cells}
 
@@ -388,7 +391,7 @@ def walks(p: emit.Program, h, m, addr, stop_names, cases: int,
         u = p.units[mod]
         cs = (LOADSEG + u.segment(lo)) & 0xFFFF
         entries = sorted(o for o in u.smc_entries if lo <= o <= hi)
-        for data in images:
+        for data in part(images):
             for c in range(cases):
                 e = h.rng.choice(entries)
                 chain = cells(data, e - lo, p.smc_forms[(mod, lo, hi)])
@@ -408,7 +411,7 @@ def walks(p: emit.Program, h, m, addr, stop_names, cases: int,
         cs = (LOADSEG + u.segment(lo)) & 0xFFFF
         forms = p.smc_forms[(mod, lo, hi)]
         mov, _ = smc._parse(smc.MOV)
-        for data in images:
+        for data in part(images):
             for x, e in enumerate(h.rng.sample(sorted(o for o in u.smc_entries if lo <= o <= hi),
                                                edges)):
                 exact = x < edges // 4      # the exact walk too, for a quarter of them
@@ -443,7 +446,8 @@ def walks(p: emit.Program, h, m, addr, stop_names, cases: int,
                     both(mod, u, cs, lo, data, e, bad_cell,
                          sum(len(smc.FORMS[f][0]) for f in chain[:j]), "rt_stop_unknown",
                          f"of {j} cells, unknown cell {junk.hex()}", True, exact=exact)
-    cache_cases(p, h, m, addr, stop_names, one, bad, steps)
+    if cache:
+        cache_cases(p, h, m, addr, stop_names, one, bad, steps)
     return count, bad
 
 
@@ -757,7 +761,21 @@ def main(argv=None, on_batch=None) -> int:
     ap.add_argument("--states", type=int, default=2)
     ap.add_argument("--only", default="", help="MODULE+offset of one block (prints its code)")
     ap.add_argument("--walks", type=int, default=40, help="walk cases per region image")
+    ap.add_argument("--shard", default="0/1",
+                    help="k/n: the k-th of n disjoint parts (sampled blocks and the per-block "
+                         "sections by index; the other sections in part 0), as WC2's")
     args = ap.parse_args(argv)
+    shard_k, shard_n = map(int, args.shard.split("/"))
+    assert 0 <= shard_k < shard_n, args.shard
+    first = shard_k == 0
+
+    def part(xs):
+        """This shard's share of `xs` (every n-th from k)."""
+        return list(xs)[shard_k::shard_n]
+
+    def mine(j):
+        """Whether this shard runs fixed family `j` (one shard each, round robin)."""
+        return j % shard_n == shard_k
     p = emit.Program()
     mods = image.load()
     cache = image.REPO / "tmp/m68k"
@@ -790,8 +808,8 @@ def main(argv=None, on_batch=None) -> int:
         mo, of = args.only.split("+")
         picks = [b for b in allb if b[0] == mo and b[1][0] == int(of, 16)]
         lines, _ = p.module_text(mo)
-        first = emit.label(mo, picks[0][1][0])
-        k = lines.index(next(x for x in lines if x.startswith(first + ":")))
+        head = emit.label(mo, picks[0][1][0])
+        k = lines.index(next(x for x in lines if x.startswith(head + ":")))
         print("\n".join(lines[k:k + 400]).split(emit.label(mo, picks[0][1][-1]) + ":")[0][-6000:])
     h = X.Harness(args.seed)
     upper_rng = random.Random(5)
@@ -1036,20 +1054,22 @@ def main(argv=None, on_batch=None) -> int:
         if on_batch:
             on_batch(sum(v for k, v in count.items() if k != "return checks"), bad)
 
-    for mod, run in picks:
+    for mod, run in part(picks):
         block_cases(mod, run, args.states)
     # R6: every executed block of a guarded copy with BP at both ends of the
     # range its guard admits and inside it; every guard just inside and outside
     if not args.only:
         for _ws, starts, nodes, rng in p.comps:
             bmin, bmax = 0x7FFF - rng[1], 0x7FFF - rng[0]
-            for mod, run in copy_blocks(p, nodes, executed):
+            for mod, run in part(copy_blocks(p, nodes, executed)):
                 for bp in (bmin, bmax, h.rng.randrange(bmin, bmax + 1)):
                     block_cases(mod, run, 1, {"bp": bp}, copy=True)
                 count["copy blocks"] += 1
             guards = [(f"{emit.label(*n)}_bpg", n) for n in sorted(starts)]
             guards += [(f"{emit.label(*p.fall[n])}_bpr", p.fall[n]) for n in sorted(nodes)
                        if p.node_insn(n).op in region.REGUARD and p.fall.get(n) in nodes]
+            if not first:
+                guards = []
             for g, n in guards:
                 fast, exact = emit.copy_label(*n), emit.label(*n)
                 for bp in sorted({bmin - 1, bmin, bmax, bmax + 1} & set(range(0x10000))):
@@ -1064,66 +1084,49 @@ def main(argv=None, on_batch=None) -> int:
                     count["guard decisions"] += 1
         m.extra_stops = stop_names
     if not args.only:
-        n, wbad = walks(p, h, m, addr, stop_names, args.walks,
+        n, wbad = walks(p, h, m, addr, stop_names, args.walks, part=part, cache=mine(1),
                          on_batch=(lambda n, failures: on_batch(
                              sum(v for k, v in count.items() if k != "return checks") + n,
                              bad + failures)) if on_batch else None)
         count["walks"] += n
         bad += wbad
-    n, failures = guest_entries(p)
-    count["guest entries"] += n
-    bad += failures
-    n, failures = cross_entry_cases()
-    count["cross predecessors"] += n
-    bad += failures
-    n, failures = compute_entry_cases()
-    count['compute predecessors'] += n
-    bad += failures
     from test_point_transform import predecessor_cases as point_transform_entries
-    n, failures = point_transform_entries()
-    count['point transform predecessors'] += n
-    bad += failures
     from test_point_projection import predecessor_cases as point_projection_entries
-    n, failures = point_projection_entries()
-    count['point projection predecessors'] += n
-    bad += failures
     from test_point_normalise import predecessor_cases as point_normalise_entries
-    n, failures = point_normalise_entries()
-    count['point normalise predecessors'] += n
-    bad += failures
     from test_compute_reentry import predecessor_cases as compute_reentries
-    n, errors = compute_reentries()
-    count['compute re-entry predecessors'] += n
-    bad.extend(errors)
     from test_scenery import predecessor_cases as scenery_entries
-    n, failures = scenery_entries()
-    count['scenery clear predecessors'] += n
-    bad += failures
     from test_polygon_classify import predecessor_cases as polygon_classify_entries
-    n, failures = polygon_classify_entries()
-    count['polygon classify predecessors'] += n
-    bad += failures
     from test_sprite_packet import predecessor_cases as sprite_packet_entries
-    n, failures = sprite_packet_entries()
-    count['sprite packet predecessors'] += n
-    bad += failures
     from test_line_pixels import predecessor_cases as line_pixel_entries
-    n, failures = line_pixel_entries()
-    count['line pixel predecessors'] += n
-    bad += failures
     from test_rasterize import predecessor_cases as rasterize_entries
-    n, failures = rasterize_entries()
-    count['rasterize predecessors'] += n
-    bad += failures
-    if on_batch:
-        on_batch(sum(v for k, v in count.items() if k != 'return checks'), bad)
-    n, failures = flag_helper_entries()
-    count["flag helper predecessors"] += n
-    bad += failures
+    # fixed families, each in one shard (j as mine(j); the walk's cell cache is 1);
+    # the sprite packets (the longest, 280 s) alone on 2 with eight shards
+    families = [
+        (3, "guest entries", lambda: guest_entries(p)),
+        (2, "sprite packet predecessors", sprite_packet_entries),
+        (4, "cross predecessors", cross_entry_cases),
+        (5, "point projection predecessors", point_projection_entries),
+        (6, "point normalise predecessors", point_normalise_entries),
+        (7, "polygon classify predecessors", polygon_classify_entries),
+        (3, "point transform predecessors", point_transform_entries),
+        (4, "scenery clear predecessors", scenery_entries),
+        (6, "line pixel predecessors", line_pixel_entries),
+        (7, "rasterize predecessors", rasterize_entries),
+        (5, "compute predecessors", compute_entry_cases),
+        (0, "compute re-entry predecessors", compute_reentries),
+        (0, "flag helper predecessors", flag_helper_entries),
+    ]
+    for j, name, cases in families:
+        if mine(j):
+            n, failures = cases()
+            count[name] += n
+            bad += failures
+        if on_batch:
+            on_batch(sum(v for k, v in count.items() if k != 'return checks'), bad)
     # every executed indirect call or jump through a register that can enter a
     # self-modified region, with the register in each region (walk entry)
     if not args.only:
-        for mod, run in allb:
+        for mod, run in part(allb):
             i = p.units[mod].insns[run[-1]]
             if i.op in ("call", "jmp") and isinstance(i.operands[0], Reg):
                 for lo, hi, _walk in p.ctx(mod, run[-1], Counter()).smc_targets:
@@ -1135,7 +1138,7 @@ def main(argv=None, on_batch=None) -> int:
     polls = Counter()
     if not args.only:
         before = Counter(count)
-        for mod, run in allb:
+        for mod, run in part(allb):
             if (mod, run[0]) in p.loop_heads:
                 for posted in ("taken", "watch"):
                     block_cases(mod, run, 1, posted=posted)
@@ -1144,7 +1147,7 @@ def main(argv=None, on_batch=None) -> int:
     # Regression: the original's CS:A2B2 table, including every untraced row.
     # Enter at the call so SI selects each word; compare the x86 transfer and
     # require a generated entry, not merely a dispatcher with matching CS:IP.
-    if not args.only:
+    if not args.only and first:
         mod, site, table = M.ROOT, 0xEC5B, 0xEC62
         u = p.units[mod]
         cs = LOADSEG + u.cs[site]
@@ -1155,26 +1158,26 @@ def main(argv=None, on_batch=None) -> int:
                         memory=[(cs*16 + 0xA2B2, words)], expected=emit.label(mod, target))
     # The table discovers eight routine bodies: exercise every block, including
     # rows not selected by the recorded demo, against original x86 bytes.
-    if not args.only:
+    if not args.only and first:
         discovered = {M.ROOT: set(range(0xEC72, 0xEE71))}
         for mod, run in blocks(p, discovered):
             block_cases(mod, run, 2)
     # Untraced call-DX sites in the same CS must also reach the cell walk.
     # Include both range edges (annotations/self-modifying.csv), the reported
     # entry, and both fallback edges.
-    if not args.only:
+    if not args.only and first:
         mod = M.ROOT
-        (first, last), = image.smc_regions()[mod]
-        lo, hi = p.units[mod].ip_of(first), p.units[mod].ip_of(last)
+        (r_first, r_last), = image.smc_regions()[mod]
+        lo, hi = p.units[mod].ip_of(r_first), p.units[mod].ip_of(r_last)
         for site in (0x4F7B, 0x50A5, 0xEC17):
             for target in (lo - 1, lo, 0x2BDE, hi, hi + 1):
-                want = (emit.walk_label(mod, first) if lo <= target <= hi
+                want = (emit.walk_label(mod, r_first) if lo <= target <= hi
                         else "rt_dispatch_near")
                 block_cases(mod, [site], 2, {"dx": target}, expected=want)
     # Item 14: every curated table row, then every reachable generated block.
     # Read the actual table words, not the translator's target list, for the
     # required entry. Unknown/return/SMC exits remain checked by block_cases.
-    if not args.only:
+    if not args.only and first:
         roots = set()
         table_rows = 0
         for row in image.rows("tables.csv"):
@@ -1265,7 +1268,7 @@ def main(argv=None, on_batch=None) -> int:
     if not args.only:
         srng, unrun = random.Random(21), []
         for mod, u in p.units.items():
-            for off, insn in u.insns.items():
+            for off, insn in part(u.insns.items()):
                 if insn.op not in ("movs", "cmps", "stos", "lods", "scas"):
                     continue
                 for copy in (False, True):
@@ -1318,7 +1321,7 @@ def main(argv=None, on_batch=None) -> int:
     # predecessor blocks above still enter with their own live flag contracts.
     if not args.only:
         for mod, u in p.units.items():
-            for off, insn in u.insns.items():
+            for off, insn in part(u.insns.items()):
                 ctx = p.ctx(mod, off, Counter())
                 if insn.op != "call" or not ctx.smc_targets:
                     continue
@@ -1356,7 +1359,7 @@ def main(argv=None, on_batch=None) -> int:
         incoming = {n for n, successors in p.succ.items()
                     if any(t in layout_nodes for t in successors)}
         incoming |= {n for n, f in p.fall.items() if f in layout_nodes}
-        for mod, run in blocks(p, {m: set(u.insns) for m, u in p.units.items()}):
+        for mod, run in part(blocks(p, {m: set(u.insns) for m, u in p.units.items()})):
             if not any((mod, o) in layout_nodes | incoming for o in run):
                 continue
             for value in (0, 1, 0x7FFF, 0x8000, 0xFFFF):
@@ -1372,7 +1375,7 @@ def main(argv=None, on_batch=None) -> int:
         # the background) are random, three in four of them edge values or the
         # path's own immediates and their neighbours; until four cases fall through.
         unrun, prng = [], random.Random(27)
-        for mod, run, fall in outlined_blocks(p, node_of):
+        for mod, run, fall in part(outlined_blocks(p, node_of)):
             before = count[mod]
             for value in (0, 1, 0x7FFF, 0x8000, 0xFFFF):
                 force = {r: value for r in ("ax", "bx", "cx", "dx", "si", "di")}
@@ -1402,7 +1405,7 @@ def main(argv=None, on_batch=None) -> int:
         for mod, off, target in (("SWOTL.EXE", 0xD5F6, 0xD5DA),
                                  ("SWOTL.EXE", 0xD3FD, 0xD3E9),
                                  ("SWOTL.EXE", 0xAEFF, 0xAEDB),
-                                 ("FLIGHT.OVL", 0x13442, 0x133C0)):
+                                 ("FLIGHT.OVL", 0x13442, 0x133C0)) if first else ():
             for copy in (False, True):
                 lab = emit.copy_label if copy else emit.label
                 if lab(mod, off) in addr:
@@ -1416,7 +1419,7 @@ def main(argv=None, on_batch=None) -> int:
         incoming |= {n for n, f in p.fall.items() if f in fused_nodes}
         affected = fused_nodes | incoming
         decoded = {m: set(u.insns) for m, u in p.units.items()}
-        for mod, run in blocks(p, decoded):
+        for mod, run in part(blocks(p, decoded)):
             if not any((mod, off) in affected for off in run):
                 continue
             for bits in range(32):
@@ -1424,35 +1427,36 @@ def main(argv=None, on_batch=None) -> int:
                 block_cases(mod, run, 1, forced_flags=flags)
         for _ws, starts, nodes, rng in p.comps:
             bmin, bmax = 0x7FFF - rng[1], 0x7FFF - rng[0]
-            for mod, run in copy_blocks(p, nodes, decoded):
+            for mod, run in part(copy_blocks(p, nodes, decoded)):
                 if not any((mod, off) in affected for off in run):
                     continue
                 for bp in (bmin, bmax, h.rng.randrange(bmin, bmax + 1)):
                     for bits in range(32):
                         flags = {f: bits >> k & 1 for k, f in enumerate(("CF", "PF", "ZF", "SF", "OF"))}
                         block_cases(mod, run, 1, {"bp": bp}, copy=True, forced_flags=flags)
-        # Preserve the invalid-copy input as an exact-path regression and
-        # verify that the real region entry rejects it before any copy runs.
-        mod, first, last, bp = "FLIGHT.OVL", 0x159E7, 0x15A29, 0x020B
-        run = next(run for m_, run in blocks(p, decoded)
-                   if m_ == mod and run[0] == first and run[-1] == last)
-        for bits in range(32):
-            flags = {f: bits >> k & 1 for k, f in enumerate(("CF", "PF", "ZF", "SF", "OF"))}
-            block_cases(mod, run, 1, {"bp": bp, "ss": 0x57C2}, forced_flags=flags)
-        entry = (mod, 0x1538F)
-        component = next(c for c in p.comps if (mod, first) in c[2])
-        assert entry in component[1]
-        bmin, bmax = 0x7FFF - component[3][1], 0x7FFF - component[3][0]
-        assert not bmin <= bp <= bmax
-        fast, exact = emit.copy_label(*entry), emit.label(*entry)
-        m.e.reg_write(U.M68K["d5"], upper_rng.randrange(0x10000) << 16 | bp ^ 0x7FFF)
-        m.extra_stops = {addr[fast]: fast, addr[exact]: exact}
-        m.inside, m.stop, m.entry = set(), None, None
-        m.e.start(addr[exact + "_bpg"], 0xFFFFFFFF, 1000)
-        if m.stop != exact:
-            bad.append(f"R32 invalid copy BP {bp:04x} reached {m.stop}, want {exact}")
-        count["guard decisions"] += 1
-        m.extra_stops = stop_names
+        if first:
+            # Preserve the invalid-copy input as an exact-path regression and
+            # verify that the real region entry rejects it before any copy runs.
+            mod, c_first, c_last, bp = "FLIGHT.OVL", 0x159E7, 0x15A29, 0x020B
+            run = next(run for m_, run in blocks(p, decoded)
+                       if m_ == mod and run[0] == c_first and run[-1] == c_last)
+            for bits in range(32):
+                flags = {f: bits >> k & 1 for k, f in enumerate(("CF", "PF", "ZF", "SF", "OF"))}
+                block_cases(mod, run, 1, {"bp": bp, "ss": 0x57C2}, forced_flags=flags)
+            entry = (mod, 0x1538F)
+            component = next(c for c in p.comps if (mod, c_first) in c[2])
+            assert entry in component[1]
+            bmin, bmax = 0x7FFF - component[3][1], 0x7FFF - component[3][0]
+            assert not bmin <= bp <= bmax
+            fast, exact = emit.copy_label(*entry), emit.label(*entry)
+            m.e.reg_write(U.M68K["d5"], upper_rng.randrange(0x10000) << 16 | bp ^ 0x7FFF)
+            m.extra_stops = {addr[fast]: fast, addr[exact]: exact}
+            m.inside, m.stop, m.entry = set(), None, None
+            m.e.start(addr[exact + "_bpg"], 0xFFFFFFFF, 1000)
+            if m.stop != exact:
+                bad.append(f"R32 invalid copy BP {bp:04x} reached {m.stop}, want {exact}")
+            count["guard decisions"] += 1
+            m.extra_stops = stop_names
     # R33: returns and all decoded predecessors, including untraced entries.
     # Wrap/cleanup/flag combinations are independently covered by the x86
     # boundary corpus; these cases cover the emitted block and copy contexts.
@@ -1461,17 +1465,18 @@ def main(argv=None, on_batch=None) -> int:
         affected = returns | {n for n, ss in p.succ.items() if any(t in returns for t in ss)}
         affected |= {n for n, f in p.fall.items() if f in returns}
         decoded = {mod: set(u.insns) for mod, u in p.units.items()}
-        for mod, run in blocks(p, decoded):
+        for mod, run in part(blocks(p, decoded)):
             if any((mod, off) in affected for off in run):
                 block_cases(mod, run, 1, {"sp": 0x120})
                 block_cases(mod, run, 1, {"sp": 0x121})
         for _ws, _starts, nodes, rng in p.comps:
-            for mod, run in copy_blocks(p, nodes, decoded):
+            for mod, run in part(copy_blocks(p, nodes, decoded)):
                 if any((mod, off) in affected for off in run):
                     for bp in (0x7FFF - rng[1], 0x7FFF - rng[0]):
                         block_cases(mod, run, 1, {"bp": bp, "sp": 0x120}, copy=True)
     total = sum(v for k, v in count.items() if k != "return checks")
-    print(f"blocks {len(picks)} of {len(allb)} executed; cases {total}", dict(count))
+    print(f"shard {args.shard}: blocks {len(part(picks))} of {len(picks)} sampled of {len(allb)} "
+          f"executed; cases {total}", dict(count))
     print(f"poll cases {sum(polls.values()) - polls['return checks']} (interrupt posted)")
     print("exits", dict(exits))
     if skipped:

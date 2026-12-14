@@ -265,9 +265,12 @@ RUN = @mkdir -p tmp/test; $(LEDGER) run $(1) $(LEDGER_BASE) --input translator -
 RUN_TRACE = @mkdir -p tmp/test; if $(AFFECTED) plan $(1)=$(3) $(AFFECTED_IGNORE) | grep -q '^run '; then \
 	$(LEDGER) forget $(1) >/dev/null 2>&1; fi; \
 	$(LEDGER) run $(1) $(LEDGER_BASE) -- sh -c '$(2)' && $(AFFECTED) record $(1) >/dev/null
+# The program block test in parts (tests/m68k_blocks.py --shard), as WC2's.
+BLOCK_SHARDS ?= 8
+BLOCK_TESTS = $(foreach k,$(shell seq 0 $$(($(BLOCK_SHARDS)-1))),t-blocks.$(k)-of-$(BLOCK_SHARDS))
 SHARDS = forms.0/4 forms.1/4 forms.2/4 forms.3/4 space.0/1 boundary.0/1 blocks.0/1
 TESTS = t-ems t-rasterize t-edge-submit t-terrain-select t-terrain-polygons t-ground-vertices t-opl-delay t-ega-convert t-ega-model t-irq-footprint t-priority-search t-line-pixels t-sprite-packet t-replay-run-isolation t-amiga-file-sharing t-compute-reentry t-scenery t-compute-multi-endpoint t-polygon-classify t-compute-endpoint t-point-normalise t-compute-code-writes t-point-projection t-point-transform t-compute-contract t-compute-loops t-compute-u8 t-far-return-protocol t-jump-fusion t-gate-runner t-block-boundary t-joystick t-rep-replay t-rep-lowering t-host-replay-visits t-fixture-inputs t-key-chords t-replay-chords t-key-release t-oracle-boundary t-oracle-exception-writes t-helper-branches t-block-assembly t-dos-sda t-dos-search t-machine-vectors t-interrupt-frame-mask t-keyboard-prefix t-host-launch t-load-image t-align-convergence t-replay-hooks t-replay-events t-file-dates t-mouse-irq t-mouse-scale t-irq-in-service t-display-queue t-display-palette t-amiga-input t-smc-flow t-cell-cache t-align t-next-branch t-dosbox-retf t-reglive t-compact t-byteorder-entries t-carry-entries t-hunk-size t-profile-tools t-cost-tools t-lint t-decode $(subst /,-of-,$(SHARDS:%=t-x86-%)) $(subst /,-of-,$(SHARDS:%=t-m68k-%)) \
-	t-blocks t-guards t-fm t-tfh t-sound-hooks t-pointer-static t-pointer-model t-file-buffer t-audio $(HOST_MILESTONES:%=t-host-%)
+	$(BLOCK_TESTS) t-guards t-fm t-tfh t-sound-hooks t-pointer-static t-pointer-model t-file-buffer t-audio $(HOST_MILESTONES:%=t-host-%)
 
 affected:
 	@$(LEDGER) affected
@@ -507,8 +510,9 @@ t-m68k-%:
 t-m68k-boundary.0-of-1:
 	$(call RUN,m68k-boundary.0-of-1,$(PYTHON) tests/m68k_diff.py --only boundary --shard 0/1 \
 		--record tmp/test/x86-side-boundary.pkl)
-t-blocks:
-	$(call RUN,blocks,$(PYTHON) tests/m68k_blocks.py)
+t-blocks: $(BLOCK_TESTS) ;
+t-blocks.%:
+	$(call RUN,blocks.$*,$(PYTHON) tests/m68k_blocks.py --shard $(subst -of-,/,$*))
 t-guards:
 	$(call RUN,guards,$(PYTHON) tests/test_guards.py)
 t-host-%:
