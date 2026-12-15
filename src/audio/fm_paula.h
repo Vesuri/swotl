@@ -20,6 +20,9 @@
 #ifndef FM_RHYTHM
 #define FM_RHYTHM 0                 /* optional (port.h): the rhythm-mode drums */
 #endif
+#ifndef FM_DRUM_LEVEL_SHIFT
+#define FM_DRUM_LEVEL_SHIFT 0       /* optional (port.h): the drum samples' level, shifted right */
+#endif
 
 /* The audio's state long-aligned (port.h FM_STATICS_ALIGNED): m68k GCC aligns 32-bit data to 2,
  * and a misaligned longword costs a 68020 a second bus cycle. */
