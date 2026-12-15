@@ -735,6 +735,50 @@ class CaughtProgram(Exception):
     pass
 
 
+# The block-test section (m68k_blocks.py --sections) that catches each program or walk plant:
+# the plant runs that section only, not the whole test up to it (MEASURED 2026-12-15: all
+# caught, 1.6k CPU s against 30.9k; tmp/tr/sab_targeted.py found them).
+SECTIONS = {
+    "proved near table omits a target": "a2b2",
+    "far return check ignores CS": "blocks",
+    "folded index survives a block leader": "blocks",
+    "fused conditional keeps its condition": "blocks",
+    "fused setter stores nothing": "blocks",
+    "held index survives a block leader": "blocks",
+    "outlined jcc keeps its condition": "blocks",
+    "return check compares 32 bits": "blocks",
+    "return-check trampoline falls through": "blocks",
+    "walk lower bound omitted": "call-dx",
+    "walk lower endpoint rejected": "call-dx",
+    "walk upper bound omitted": "call-dx",
+    "stack run spans a block leader": "copies",
+    "copy exit enters no leader": "families",
+    "divide retry enters no leader": "families",
+    "outlined range falls through": "families",
+    "fused jump aliases fall-through": "loops",
+    "BP mirror store dropped across an exit": "polls",
+    "poll stub returns to the poll's label": "polls",
+    "untraced annotated table row omitted": "tables",
+    "CS store drops its RET plant": "walk-cache",
+    "CS store keeps a restored RET": "walk-cache",
+    "CS store revives invalid cache at zero tag": "walk-cache",
+    "CS store skips its cell cache hook": "walk-cache",
+    "cell cache: a dropped cache walked": "walk-cache",
+    "cell cache: a run continues past an operand gap": "walk-cache",
+    "cell cache: a run stores one cell more": "walk-cache",
+    "cell cache: decode covers no bytes": "walk-cache",
+    "cell cache: offsets wrapping at 16 bits stored as one run": "walk-cache",
+    "cell cache: a reload's DS reaching a region kept cached": "walk-cache",
+    "cell cache: store hook drops a RET plant": "walk-cache",
+    "cell cache: store hook keeps a changed cell": "walk-cache",
+    "cell cache: store hook keeps a restored RET": "walk-cache",
+    "segment load keeps the cell caches": "walk-cache",
+    "mov run counts one cell past the bound": "walk-edges",
+    "mov run skips the opcode compare": "walk-edges",
+    "live flag wrong at a walk entry": "walk-entries",
+}
+
+
 def completed_program_batch(total, failures):
     if failures:
         raise CaughtProgram(len(failures), total, 0, 0)
@@ -826,7 +870,8 @@ def plant(k: int) -> tuple[int, int, int, int]:
         if corpus in ("program", "walk"):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                B.main(["--blocks", "1500", "--states", "1"], on_batch=completed_program_batch)
+                B.main(["--blocks", "1500", "--states", "1", "--sections", SECTIONS[name]],
+                       on_batch=completed_program_batch)
             return (int(re.search(r"(\d+) mismatches", out.getvalue()).group(1)),
                     int(re.search(r"cases (\d+)", out.getvalue()).group(1)), 0, 0)
         D.REPLAY = RECORD

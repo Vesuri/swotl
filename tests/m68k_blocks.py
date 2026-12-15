@@ -315,9 +315,10 @@ def cells(data: bytes, start: int, forms: list[str]) -> list[str]:
 
 def walks(p: emit.Program, h, m, addr, stop_names, cases: int,
           edges: int = 8, steps: int = 24, on_batch=None, part=list,
-          cache: bool = True) -> tuple[int, list[str]]:
+          cache: bool = True, want=lambda section: True) -> tuple[int, list[str]]:
     """`part`: the share of each region's images this shard walks (main --shard);
-    `cache`: also the cell cache cases."""
+    `cache`: also the cell cache cases; `want`: main's --sections (walk-images,
+    walk-edges, walk-cache)."""
     count, bad = 0, []
     cached = {lab for lab, *_ in p.cells}
 
@@ -387,7 +388,7 @@ def walks(p: emit.Program, h, m, addr, stop_names, cases: int,
             one(*a, **dict(k, entry="_x"))
         return r
 
-    for (mod, lo, hi), images in region_images(p).items():
+    for (mod, lo, hi), images in region_images(p).items() if want("walk-images") else ():
         u = p.units[mod]
         cs = (LOADSEG + u.segment(lo)) & 0xFFFF
         entries = sorted(o for o in u.smc_entries if lo <= o <= hi)
@@ -406,7 +407,7 @@ def walks(p: emit.Program, h, m, addr, stop_names, cases: int,
     # varies with the entry), a RET in the last cell before the bound, and an
     # unknown cell (also one that matches a form's first bytes only) at the
     # first, a middle and the last position
-    for (mod, lo, hi), images in region_images(p).items():
+    for (mod, lo, hi), images in region_images(p).items() if want("walk-edges") else ():
         u = p.units[mod]
         cs = (LOADSEG + u.segment(lo)) & 0xFFFF
         forms = p.smc_forms[(mod, lo, hi)]
@@ -446,7 +447,7 @@ def walks(p: emit.Program, h, m, addr, stop_names, cases: int,
                     both(mod, u, cs, lo, data, e, bad_cell,
                          sum(len(smc.FORMS[f][0]) for f in chain[:j]), "rt_stop_unknown",
                          f"of {j} cells, unknown cell {junk.hex()}", True, exact=exact)
-    if cache:
+    if cache and want("walk-cache"):
         cache_cases(p, h, m, addr, stop_names, one, bad, steps)
     return count, bad
 
@@ -764,10 +765,19 @@ def main(argv=None, on_batch=None) -> int:
     ap.add_argument("--shard", default="0/1",
                     help="k/n: the k-th of n disjoint parts (sampled blocks and the per-block "
                          "sections by index; the other sections in part 0), as WC2's")
+    ap.add_argument("--sections", default="",
+                    help="comma list: only these sections (blocks, copies, walks (or one of walk-images, "
+                         "walk-edges, walk-cache), families, "
+                         "walk-entries, polls, a2b2, discovered, call-dx, tables, strings, calls, "
+                         "loops, fused, returns); default all")
     args = ap.parse_args(argv)
     shard_k, shard_n = map(int, args.shard.split("/"))
     assert 0 <= shard_k < shard_n, args.shard
     first = shard_k == 0
+    sections = set(filter(None, args.sections.split(",")))
+
+    def in_sections(section):
+        return not sections or section in sections
 
     def part(xs):
         """This shard's share of `xs` (every n-th from k)."""
@@ -1054,11 +1064,11 @@ def main(argv=None, on_batch=None) -> int:
         if on_batch:
             on_batch(sum(v for k, v in count.items() if k != "return checks"), bad)
 
-    for mod, run in part(picks):
+    for mod, run in part(picks) if in_sections("blocks") else ():
         block_cases(mod, run, args.states)
     # R6: every executed block of a guarded copy with BP at both ends of the
     # range its guard admits and inside it; every guard just inside and outside
-    if not args.only:
+    if not args.only and in_sections("copies"):
         for _ws, starts, nodes, rng in p.comps:
             bmin, bmax = 0x7FFF - rng[1], 0x7FFF - rng[0]
             for mod, run in part(copy_blocks(p, nodes, executed)):
@@ -1083,8 +1093,9 @@ def main(argv=None, on_batch=None) -> int:
                                    f"reached {m.stop}, want {want}")
                     count["guard decisions"] += 1
         m.extra_stops = stop_names
-    if not args.only:
+    if not args.only and any(map(in_sections, ("walks", "walk-images", "walk-edges", "walk-cache"))):
         n, wbad = walks(p, h, m, addr, stop_names, args.walks, part=part, cache=mine(1),
+                         want=lambda w: in_sections("walks") or in_sections(w),
                          on_batch=(lambda n, failures: on_batch(
                              sum(v for k, v in count.items() if k != "return checks") + n,
                              bad + failures)) if on_batch else None)
@@ -1117,7 +1128,7 @@ def main(argv=None, on_batch=None) -> int:
         (0, "flag helper predecessors", flag_helper_entries),
     ]
     for j, name, cases in families:
-        if mine(j):
+        if mine(j) and in_sections("families"):
             n, failures = cases()
             count[name] += n
             bad += failures
@@ -1125,7 +1136,7 @@ def main(argv=None, on_batch=None) -> int:
             on_batch(sum(v for k, v in count.items() if k != 'return checks'), bad)
     # every executed indirect call or jump through a register that can enter a
     # self-modified region, with the register in each region (walk entry)
-    if not args.only:
+    if not args.only and in_sections("walk-entries"):
         for mod, run in part(allb):
             i = p.units[mod].insns[run[-1]]
             if i.op in ("call", "jmp") and isinstance(i.operands[0], Reg):
@@ -1136,7 +1147,7 @@ def main(argv=None, on_batch=None) -> int:
                         block_cases(mod, run, 2, force)
     # every executed block at a poll point with an interrupt posted (R2)
     polls = Counter()
-    if not args.only:
+    if not args.only and in_sections("polls"):
         before = Counter(count)
         for mod, run in part(allb):
             if (mod, run[0]) in p.loop_heads:
@@ -1147,7 +1158,7 @@ def main(argv=None, on_batch=None) -> int:
     # Regression: the original's CS:A2B2 table, including every untraced row.
     # Enter at the call so SI selects each word; compare the x86 transfer and
     # require a generated entry, not merely a dispatcher with matching CS:IP.
-    if not args.only and first:
+    if not args.only and first and in_sections("a2b2"):
         mod, site, table = M.ROOT, 0xEC5B, 0xEC62
         u = p.units[mod]
         cs = LOADSEG + u.cs[site]
@@ -1158,14 +1169,14 @@ def main(argv=None, on_batch=None) -> int:
                         memory=[(cs*16 + 0xA2B2, words)], expected=emit.label(mod, target))
     # The table discovers eight routine bodies: exercise every block, including
     # rows not selected by the recorded demo, against original x86 bytes.
-    if not args.only and first:
+    if not args.only and first and in_sections("discovered"):
         discovered = {M.ROOT: set(range(0xEC72, 0xEE71))}
         for mod, run in blocks(p, discovered):
             block_cases(mod, run, 2)
     # Untraced call-DX sites in the same CS must also reach the cell walk.
     # Include both range edges (annotations/self-modifying.csv), the reported
     # entry, and both fallback edges.
-    if not args.only and first:
+    if not args.only and first and in_sections("call-dx"):
         mod = M.ROOT
         (r_first, r_last), = image.smc_regions()[mod]
         lo, hi = p.units[mod].ip_of(r_first), p.units[mod].ip_of(r_last)
@@ -1177,7 +1188,7 @@ def main(argv=None, on_batch=None) -> int:
     # Item 14: every curated table row, then every reachable generated block.
     # Read the actual table words, not the translator's target list, for the
     # required entry. Unknown/return/SMC exits remain checked by block_cases.
-    if not args.only and first:
+    if not args.only and first and in_sections("tables"):
         roots = set()
         table_rows = 0
         for row in image.rows("tables.csv"):
@@ -1265,7 +1276,7 @@ def main(argv=None, on_batch=None) -> int:
     # jumps plants words for the loads the path makes, redrawing those of the
     # compare before the first jump taken, until the x86 path falls through
     # (registers redrawn each attempt, CX after four with the forced count).
-    if not args.only:
+    if not args.only and in_sections("strings"):
         srng, unrun = random.Random(21), []
         for mod, u in p.units.items():
             for off, insn in part(u.insns.items()):
@@ -1319,7 +1330,7 @@ def main(argv=None, on_batch=None) -> int:
             print(f"string entry paths never falling through: {len(unrun)}", unrun[:20])
     # R22: every affected call entry and every guard edge. The complete
     # predecessor blocks above still enter with their own live flag contracts.
-    if not args.only:
+    if not args.only and in_sections("calls"):
         for mod, u in p.units.items():
             for off, insn in part(u.insns.items()):
                 ctx = p.ctx(mod, off, Counter())
@@ -1349,7 +1360,7 @@ def main(argv=None, on_batch=None) -> int:
                             block_cases(mod, [off], 1, force, memory=memory, expected=expected, copy=True)
     # R23: changed loop pieces and every decoded incoming predecessor block.
     # Include arbitrary entry state and each observed placement's guarded copy.
-    if not args.only:
+    if not args.only and in_sections("loops"):
         layout_nodes = {
             ("SWOTL.EXE", off) for off in
             (0xD5DA, 0xD5E0, 0xD5E2, 0xD5EA, 0xD5F6,
@@ -1413,7 +1424,7 @@ def main(argv=None, on_batch=None) -> int:
     # R32: every fused conditional in exact code and guarded copies, plus
     # every decoded predecessor (taken, fall-through, call/return entries).
     # This adds to the traced-block corpus rather than selecting it down.
-    if not args.only:
+    if not args.only and in_sections("fused"):
         fused_nodes = {node_of[lab] for lab in p.fused_jumps}
         incoming = {n for n, ss in p.succ.items() if any(t in fused_nodes for t in ss)}
         incoming |= {n for n, f in p.fall.items() if f in fused_nodes}
@@ -1460,7 +1471,7 @@ def main(argv=None, on_batch=None) -> int:
     # R33: returns and all decoded predecessors, including untraced entries.
     # Wrap/cleanup/flag combinations are independently covered by the x86
     # boundary corpus; these cases cover the emitted block and copy contexts.
-    if not args.only:
+    if not args.only and in_sections("returns"):
         returns = {n for n in p.succ if p.node_insn(n).op in ("retf", "iret")}
         affected = returns | {n for n, ss in p.succ.items() if any(t in returns for t in ss)}
         affected |= {n for n, f in p.fall.items() if f in returns}

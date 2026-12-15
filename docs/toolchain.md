@@ -131,6 +131,10 @@ provenance is in brackets.
     (sprite packets), against 55 min in one process; 141,287 cases, 0 mismatches (2026-12-14).
     A check whose work changed needs `make forget NAME=...` (the ledger's bound is twice its last
     pass).
+  - `tests/m68k_sabotage.py`: each plant that runs the block test runs only the section that
+    catches it (`SECTIONS`; `m68k_blocks.py --sections`), after `t-m68k-boundary.0-of-1`, which
+    records the x86 sides its boundary plants replay. 13.4 min (6.1k CPU s) against 62 min
+    (28.4k), all 121 caught (2026-12-15).
   - `make test`: lint, decoder vs Capstone, x86 differential vs Unicorn, 68020 instruction
     differential, generated-program block differential, guard plants, gen-check, host run
     m1–m3; ~9 min.

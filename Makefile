@@ -524,7 +524,8 @@ t-cov-%:
 	$(call RUN_TRACE,host-$*,$(PYTHON) tests/host_run.py --table reference/coverage.csv --milestone $* --timeout $(if $(filter $*,$(HOST_LONG)),4800,2400),tmp/pc-runs/ref-$*/trace)
 t-sab-x86:
 	$(call RUN,sabotage-x86,$(PYTHON) tests/x86_sabotage.py)
-t-sab-m68k:
+# after the boundary run that records the x86 sides its plants replay (stale: all live, +8 min)
+t-sab-m68k: t-m68k-boundary.0-of-1
 	$(call RUN,sabotage-m68k,$(PYTHON) tests/m68k_sabotage.py)
 t-sab-host:
 	$(call RUN,sabotage-host,$(PYTHON) tests/host_run.py --sabotage --milestone m1b-logo)
