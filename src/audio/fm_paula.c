@@ -97,7 +97,10 @@ static const uint8_t op_off[9] = {0, 1, 2, 8, 9, 10, 16, 17, 18};
  * MELODY_WIN of the loudest keyed one (noise aside), MELODY to keep its voice or start on time,
  * never to start late; a note neither playing nor keyed in the last START_FIELDS fields LATE
  * more to take a voice (a note starting fields late sounds wrong, not quiet); a playing note
- * keyed in the last FRESH_FIELDS fields FRESH more to keep it (a drum cut new notes' attacks).
+ * keyed in the last FRESH_FIELDS fields FRESH more to keep it (a drum cut new notes' attacks),
+ * and so does the melody keyed in the last START_FIELDS fields but not this one, though not
+ * playing: a driver's update split by a field read can leave the melody at its key-on another
+ * pitch, quiet under its key scaling, and fresh notes keyed with it then held its voice for good.
  * By level alone a game's melody lost a bass's voice note after note, and notes came in late
  * and in pieces. */
 #define MELODY 32
@@ -2154,7 +2157,8 @@ void fm_field(const uint8_t *opl, const uint8_t *keyon, uint16_t mute_mask, stru
         for (c = 0, m = hit >= 0 ? live & ~(1u << hit) : live; m; ++c, m >>= 1) {
             if (!(m & 1)) continue;
             if (!(voiced >> c & 1) && !(fm_layers[c] & started) && !(hit_bumped >> c & 1)) score[c] += LATE;
-            else if ((voiced >> c & 1) && (fm_layers[c] & young)) score[c] -= FRESH;
+            else if (((voiced >> c & 1) && (fm_layers[c] & young)) || (c == top && (fm_layers[c] & started & ~newm)))
+                score[c] -= FRESH;
         }
     }
     for (i = 0; i < FM_VOICES; ++i) {
