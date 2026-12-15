@@ -106,6 +106,12 @@ static const uint8_t op_off[9] = {0, 1, 2, 8, 9, 10, 16, 17, 18};
 #define FRESH 32
 #define START_FIELDS 2
 #define FRESH_FIELDS 4
+/* A noise hit (noisy: a drum or cymbal) keyed in the last HIT_FIELDS fields, the loudest if two,
+ * takes a voice before any other note (the melody keeps its own: a hit takes one of the other
+ * three); the note it displaces may come back without LATE (hit_bumped) until it is keyed again
+ * or voiced. By level a game's snare played on some beats and not others, which sounded like a
+ * fault; every hit briefly is the drum part. */
+#define HIT_FIELDS 3
 /* Sub-bass: one instrument's notes whose lower operator's partial is under 60 Hz (F-number <<
  * block times the lower multiplier in halves, against SUB_PITCH) join one group, as layers do,
  * the newest key-on playing: booms struck in a row took every voice from the music. */
@@ -198,6 +204,7 @@ struct entry {
 FM_ALIGNED static struct op ops[18];
 static uint8_t last_keyon[FM_KEYS];
 static uint8_t keyage[9];           /* fields since each channel's key-on, 255 at most */
+static uint16_t hit_bumped;         /* the notes a noise hit displaced */
 FM_ALIGNED static int8_t voice_ch[FM_VOICES] = {-1, -1, -1, -1};
 FM_ALIGNED static int8_t *pool;
 static uint16_t pool_pages;
@@ -943,6 +950,7 @@ void fm_init(int8_t *p, uint32_t bytes)
     pages_free = pool_pages;
     for (i = 0; i < FM_KEYS; ++i) last_keyon[i] = 0;
     for (i = 0; i < 9; ++i) keyage[i] = 0;
+    hit_bumped = 0;
     for (i = 0; i < 9; ++i) oct_with[i] = -1;
     oct_live = 0;
     drum.mask = drum.fields = drum.hit = 0;
@@ -1888,6 +1896,8 @@ void fm_field(const uint8_t *opl, const uint8_t *keyon, uint16_t mute_mask, stru
 #endif
     uint16_t available = 0, held = 0;
     uint16_t newm = 0, started = 0, young = 0;  /* key-ons now, in START_FIELDS, in FRESH_FIELDS */
+    uint16_t recent = 0;                        /* key-ons in HIT_FIELDS */
+    int8_t hit = -1;                            /* the noise hit taking a voice first */
     uint16_t noise = 0, keyed = 0;              /* audible noise channels (noisy), audible keyed channels */
     uint32_t pitch[9];                          /* an audible channel's pitch as heard: F-number << block
                                                  * times the lower multiplier (in halves) */
@@ -1918,6 +1928,7 @@ void fm_field(const uint8_t *opl, const uint8_t *keyon, uint16_t mute_mask, stru
         if (k) newm |= (uint16_t)(1u << c);
         if (g <= START_FIELDS) started |= (uint16_t)(1u << c);
         if (g <= FRESH_FIELDS) young |= (uint16_t)(1u << c);
+        if (g < HIT_FIELDS) recent |= (uint16_t)(1u << c);
     }
     for (; c < FM_SOURCES; ++c) {
         newkey[c] = keyon[c] != last_keyon[c];
@@ -2137,9 +2148,12 @@ void fm_field(const uint8_t *opl, const uint8_t *keyon, uint16_t mute_mask, stru
             }
         }
         if (top >= 0 && ((voiced >> top & 1) || (fm_layers[(uint8_t)top] & started))) score[(uint8_t)top] -= MELODY;
-        for (c = 0, m = live; m; ++c, m >>= 1) {
+        for (c = 0, m = live & noise & recent; m; ++c, m >>= 1)
+            if ((m & 1) && (hit < 0 || att[c] < att[(uint8_t)hit])) hit = (int8_t)c;
+        if (hit >= 0) score[(uint8_t)hit] = -0x4000;
+        for (c = 0, m = hit >= 0 ? live & ~(1u << hit) : live; m; ++c, m >>= 1) {
             if (!(m & 1)) continue;
-            if (!(voiced >> c & 1) && !(fm_layers[c] & started)) score[c] += LATE;
+            if (!(voiced >> c & 1) && !(fm_layers[c] & started) && !(hit_bumped >> c & 1)) score[c] += LATE;
             else if ((voiced >> c & 1) && (fm_layers[c] & young)) score[c] -= FRESH;
         }
     }
@@ -2200,6 +2214,15 @@ void fm_field(const uint8_t *opl, const uint8_t *keyon, uint16_t mute_mask, stru
         }
     }
 publish_voices:
+    {   /* the notes a hit displaced: bumped until keyed again or voiced */
+        uint16_t was = 0, now = 0;
+        for (i = 0; i < FM_VOICES; ++i) {
+            if (voice_ch[i] >= 0 && voice_ch[i] < 9) was |= (uint16_t)(1u << voice_ch[i]);
+            if (assigned[i] >= 0 && assigned[i] < 9) now |= (uint16_t)(1u << assigned[i]);
+        }
+        hit_bumped &= (uint16_t)~(newm | now);
+        if (hit >= 0) hit_bumped |= (uint16_t)(was & ~now);
+    }
     for (i = 0; i < FM_VOICES; ++i) {
         int8_t best = assigned[i], cur = voice_ch[i];
         voice[i].restart = best >= 0 && (best != cur || newkey[best]);
