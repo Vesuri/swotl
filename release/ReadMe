@@ -110,6 +110,11 @@
 
  History:
  --------
+ version 1.8 (15.12.2026):
+ - the music sounds closer to the PC original: the tune's melody is kept
+   when many notes play at once, and drum and cymbal hits are no longer
+   lost
+
  version 1.7 (11.12.2026):
  - a new AdLib music player: fewer notes are lost when many play at once,
    and noisy instruments and effects sound closer to the PC original
