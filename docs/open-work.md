@@ -72,18 +72,18 @@ speed work: [speed-plan.md](speed-plan.md).
 
 45. OCS/ECS version (user 2026-11-03): E1–E9 done ([ecs-plan.md](ecs-plan.md)); release
     1.1 (07.11.2026, `8c257c4`), 1.2 (11.11.2026, `bcddc95`), 1.3 (01.12.2026, `dbbd122`),
-    1.4 (03.12.2026, `5e04a16`), 1.5 (04.12.2026, `5598c29`), 1.6 (08.12.2026, `bd08ebc`)
-    and 1.7 (11.12.2026, `3c6aee1`) tagged and on GitHub ([release.md](release.md));
-    whdload.de (`SWotL-1.7-whdload.lha`) awaits the user.
+    1.4 (03.12.2026, `5e04a16`), 1.5 (04.12.2026, `5598c29`), 1.6 (08.12.2026, `bd08ebc`),
+    1.7 (11.12.2026, `3c6aee1`) and 1.8 (15.12.2026, `68bc9e9`) tagged and on GitHub
+    ([release.md](release.md)); whdload.de (`SWotL-1.8-whdload.lha`) awaits the user.
 47. Host alert under WHDLoad (`make test-whdload`, 1.2 build, 2026-11-11): one `a3000` run
     (68030, ECS, first start) showed exec alert `0100000F` (memory freed twice), task
     `00212D00` (host Initial CLI), flickering with the WHDLoad splash during OS switches; the run
     took 50 s (others 14–30 s) and WHDLoad's dump write failed (`DOS-Error #212`); the test
     passed (it judges the dump only). 18 repeats clean; 1.1 never checked for alerts. Open:
     reproduce (run time and `boot/result` errors detect it), 1.1 vs 1.2, make the test fail on it.
-48. Shared FM audio cost (user 2026-12-11: reduce the gap; +3.1% accepted and pushed): flight
-    261.6 vs 255.6 ms a frame with the old copy (+2.3% at AmigaXDev 01dcf2b,
-    [sound-plan.md](sound-plan.md)). Flyby (`ab_runs.py flyby`, 500 fields): audio 30.0k ->
+48. Shared FM audio cost (user 2026-12-11: reduce the gap; 2026-12-15: b01b558's voice
+    selection taken at its cost): flight 265.2 vs 255.6 ms a frame with the old copy (+3.8% at
+    AmigaXDev 66dbcf8, [sound-plan.md](sound-plan.md)). Numbers below are from 01dcf2b. Flyby (`ab_runs.py flyby`, 500 fields): audio 30.0k ->
     32.6k cycle units a field; `fm_field` + `channel_levels` 12.8k -> 15.7k, the paula_out
     backend (`scan` 1.4k, `po_tick` 1.4k, `po_field` 1.5k, wait 0.7k, `po_vblank` 0.3k) vs the
     old Audio.cpp's 1.6k. Further cuts come from AmigaXDev as drop-in updates: resync, remeasure.

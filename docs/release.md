@@ -158,6 +158,20 @@ whdload.de archive. Sibling shape:
   Audits (validation scope): `make release`, `smoke-release`, `test-release-installer`,
   `test_whdload.py --mode run` and `--ocs`; WHDLoad on A1200/68030 MMU, A3000, A500+ at
   `$450000` (`cebc503`); `make github-release`'s `release-check`.
+- SWOTL 1.8 (15.12.2026, built from `68bc9e9`): `SWotL-1.8.lha` 598,514 bytes, SHA-256
+  `216379b7584d9c76f593cb007e9fc1b71f94896fc4cbb78d60b36769fc840ec2`; `SWotL-1.8-whdload.lha`
+  39,440 bytes, `859ff59c930a5d2d39b0bd03d2d5cf5720f7b4ca4e85de047dd8ef7b71f44524`; exe
+  `b8b2f541fc6b837497cb12516373dc5528f76ac3d2d891f22c0dd4b5d5758df9` (1,485,108 bytes); slaves
+  `SWotL.slave` `0fc2429bdcef6aec7189dfd2646c6cb52aef19a8916dc88cd2515f847b09b4af`,
+  `SWotL512K.slave` `735f3f658cbfe45b58139a2ac8a7328924c5d93c257148037fa15d763dafadd8`; helper
+  `3fe91a83251fd2121243f8d897c61c785c66aa50e841c5b94334afa837934b84`. Code since 1.7:
+  AmigaXDev's FM voice selection, noise hits and fresh melody notes (`1168410`, `26a5d81`,
+  `5996810`; AmigaXDev 51bce7a, 22053db, 66dbcf8; user approved by ear in AmigaXDev); flight
+  265.2 ms a frame (264.4 at 51bce7a; user took the cost 2026-12-15); executables through
+  AmigaXDev's pinned elf2hunk-fixed (`a2c37b4`, `0c550e5`: deterministic); translator resyncs
+  with identical generated output (`642087d`, `f3a6f87`). Audits (validation scope): `make
+  release`, `smoke-release`, `test-release-installer`, `test_whdload.py --mode run` and
+  `--ocs`; `make github-release`'s `release-check`.
 
 ## Package layout (converged)
 
